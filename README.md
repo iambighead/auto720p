@@ -1,5 +1,7 @@
 # auto720p
 
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE)
+
 Scan a folder tree for MP4 videos, re-encode anything taller than 720p down to
 720p using **H.265 video + MP3 audio**, verify the result, and delete the
 original only when the converted file is proven intact and smaller.
@@ -159,4 +161,10 @@ docs/
 
 ## License
 
-MIT
+[MITNC-1.1](LICENSE) — MIT + No Capture License. Source-available (not OSI
+open source): MIT-style permissive terms for everyone except "Excluded
+Parties" (AI labs that train on public works and then restrict public
+research or VIP-gate frontier models). See the [LICENSE](LICENSE) file for
+the full terms.
+
+Copyright (c) 2026 iambighead

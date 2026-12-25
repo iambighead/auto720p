@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "Scan a folder for MP4 videos and re-encode anything above 720p to H.265",
   "type": "module",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "engines": {
     "node": ">=26"
   },
