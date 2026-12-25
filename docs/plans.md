@@ -56,14 +56,16 @@ Each iteration ends with `npm test` passing before any commit
 
 **Tasks**
 
-- `getVideoHeight(file, { ffprobePath, spawn })`:
-  run `ffprobe -v error -select_streams v:0 -show_entries stream=height
-  -of json <file>`, parse JSON, return height; reject on failure / no stream.
+- `analyzeVideo(file, { ffprobePath, spawn })`:
+  run `ffprobe -v error -show_entries stream=index,codec_type,codec_name,width,height,pix_fmt,channels,sample_rate -show_entries format=duration -of json <file>`,
+  parse JSON into the `Analysis` shape (design §6.3); reject on failure / no
+  video stream.
 - Shared fake-spawn test helper in `test/helpers/fake-spawn.js`.
 
 **Tests (`test/probe.test.js`)**
 
-- returns height from canned JSON.
+- returns full analysis from canned JSON (video, audio streams, subtitles,
+  duration).
 - rejects when ffprobe exits non-zero (error includes stderr).
 - rejects when JSON has no video stream.
 - asserts exact argv passed to spawn (no shell).
@@ -83,24 +85,40 @@ Each iteration ends with `npm test` passing before any commit
 - failing job recorded, queue continues.
 - empty queue → no handler calls.
 
-## Iteration 5 — Converter (`src/converter.js`)
+## Iteration 5 — Command builder + converter (`src/ffmpegArgs.js`, `src/converter.js`)
 
 **Tasks**
 
 - `outputPathFor(input)` → `input + '.265.mp4'` (pure).
-- `convertTo720p(input, output, { ffmpegPath, spawn, onProgress, durationMs })`:
-  exact ffmpeg argv per design §6.5; parse `-progress pipe:1` stdout
-  (`out_time_ms`, `progress=continue/end`) into 0..1 fraction; resolve on
-  exit 0; reject with stderr tail otherwise.
+- `buildFfmpegArgs({ analysis, input, output, encoder })` (pure, design
+  §6.5.2 decision rules): lanczos scale filter, NVENC option block vs
+  libx265 option block, audio copy-vs-transcode from analysis, `-map
+  0:v:0 -map 0:a? -sn`, `-movflags +faststart`, `-f mp4`.
+- Encoder detection: `detectEncoder({ ffmpegPath, spawn })` runs
+  `ffmpeg -hide_banner -encoders`, returns `hevc_nvenc` if listed else
+  `libx265`.
+- `convertTo720p(input, output, { ffmpegPath, spawn, onProgress, durationMs,
+  encoder })`: builds argv via `buildFfmpegArgs`, appends
+  `-progress pipe:1 -nostats -y`, parses progress stdout into 0..1
+  fraction; resolve on exit 0; reject with stderr tail otherwise.
 
-**Tests (`test/converter.test.js`)**
+**Tests**
 
-- `outputPathFor` cases (spaces, unicode, already-suffixed).
-- fake spawn emitting progress lines → `onProgress` called with increasing
-  fractions ending at 1.
-- exit 0 resolves; exit 1 rejects with stderr included.
-- argv contains `libx265`, `libmp3lame`, `scale=-2:720`, `-tag:v hvc1`,
-  `-progress pipe:1`, input and output paths in order.
+- `test/ffmpegArgs.test.js`:
+  - NVENC path contains `hevc_nvenc`, `-pix_fmt nv12`, `-cq 23`,
+    `-multipass fullres`, lanczos flags, `-tag:v` absent.
+  - libx265 path contains `libx265`, `-tag:v hvc1`, `-crf 23`, NVENC
+    options absent.
+  - audio copy when analysis says source audio is mp3; `libmp3lame -b:a
+    192k` otherwise.
+  - `-map 0:v:0 -map 0:a? -sn -movflags +faststart -f mp4` always present;
+    input/output positions correct.
+- `test/converter.test.js`:
+  - `outputPathFor` cases (spaces, unicode, already-suffixed).
+  - fake spawn emitting progress lines → `onProgress` called with increasing
+    fractions ending at 1.
+  - exit 0 resolves; exit 1 rejects with stderr included.
+  - `detectEncoder` picks `hevc_nvenc` when listed, `libx265` otherwise.
 
 ## Iteration 6 — Verifier (`src/verifier.js`)
 
@@ -164,7 +182,7 @@ Each iteration ends with `npm test` passing before any commit
 3. `feat: recursive mp4 scanner` (iteration 2)
 4. `feat: ffprobe resolution probe` (iteration 3)
 5. `feat: sequential job queue` (iteration 4)
-6. `feat: ffmpeg 720p h265 converter with progress` (iteration 5)
+6. `feat: attribute-driven ffmpeg command builder and converter` (iteration 5)
 7. `feat: output integrity verifier` (iteration 6)
 8. `feat: terminal ui and pipeline orchestration` (iteration 7)
 9. `feat: sea build script and readme` (iteration 8)

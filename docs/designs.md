@@ -93,17 +93,18 @@ need to substitute them.
 
 ```
 src/
-  index.js      entry point: parse args, wire modules, run pipeline
-  cli.js        argument parsing + validation (pure)
-  scanner.js    recursive MP4 discovery (fs injected)
-  probe.js      ffprobe wrapper: resolution extraction (spawn injected)
-  queue.js      FIFO job queue, sequential processing (pure)
-  converter.js  ffmpeg re-encode + progress parsing (spawn injected)
-  verifier.js   output integrity checks (spawn + fs injected)
-  ui.js         terminal output: colors, spinner, progress bar (stream injected)
-  run.js        orchestration: scan -> probe -> enqueue -> convert -> verify -> cleanup
+  index.js        entry point: parse args, wire modules, run pipeline
+  cli.js          argument parsing + validation (pure)
+  scanner.js      recursive MP4 discovery (fs injected)
+  probe.js        ffprobe wrapper: full stream analysis (spawn injected)
+  ffmpegArgs.js   pure command builder: analysis -> ffmpeg argv (pure)
+  queue.js        FIFO job queue, sequential processing (pure)
+  converter.js    ffmpeg re-encode + progress parsing (spawn injected)
+  verifier.js     output integrity checks (spawn + fs injected)
+  ui.js           terminal output: colors, spinner, progress bar (stream injected)
+  run.js          orchestration: scan -> probe -> enqueue -> convert -> verify -> cleanup
 test/
-  *.test.js     one test file per module
+  *.test.js       one test file per module
 ```
 
 ### 6.1 `cli.js`
@@ -126,10 +127,21 @@ test/
 
 ### 6.3 `probe.js`
 
-- `getVideoHeight(file, { ffprobePath, spawn })` → `Promise<number>`.
-- Runs:
-  `ffprobe -v error -select_streams v:0 -show_entries stream=height -of json <file>`
-- Parses JSON stdout, returns the height of the first video stream.
+- `analyzeVideo(file, { ffprobePath, spawn })` → `Promise<Analysis>`.
+- Runs one ffprobe call per file:
+  `ffprobe -v error -show_entries stream=index,codec_type,codec_name,width,height,pix_fmt,channels,sample_rate -show_entries format=duration -of json <file>`
+- Returns a structured analysis used by the command builder:
+
+  ```js
+  {
+    durationMs,            // from format.duration
+    video: { codec, width, height, pixFmt },   // first video stream
+    audio: [ { codec, channels, sampleRate } ], // all audio streams
+    subtitleCount,          // number of subtitle streams
+    otherStreamCount        // data/attachment/etc. streams
+  }
+  ```
+
 - Rejects with a descriptive error if ffprobe fails or no video stream exists.
 - `spawn` is injectable; tests supply a fake that returns canned stdout.
 
@@ -141,33 +153,112 @@ test/
   abort the queue; the error is recorded and reported at the end.
 - Pure logic, fully unit-testable with a fake handler.
 
-### 6.5 `converter.js`
+### 6.5 `ffmpegArgs.js` — dynamic command construction
 
-- `convertTo720p(input, output, { ffmpegPath, spawn, onProgress })`.
-- Runs:
+The program **never hardcodes a fixed ffmpeg command line**. Instead it
+analyzes each video's attributes (via `probe.js`) and constructs the full
+command from the appropriate switches and options for that file.
 
-  ```
-  ffmpeg -y -hide_banner -nostdin -i <input> \
-    -vf scale=-2:720 \
-    -c:v libx265 -tag:v hvc1 \
-    -c:a libmp3lame -b:a 192k \
-    -progress pipe:1 -nostats <output>
-  ```
+- `buildFfmpegArgs({ analysis, input, output, encoder, progress })` →
+  `string[]` (argv, no shell). Pure function, fully unit-testable.
+- `encoder` is `'hevc_nvenc'` or `'libx265'`, chosen by the caller (see
+  §6.5.2 encoder selection).
 
-  Notes:
-  - `scale=-2:720` keeps aspect ratio, forces even width (H.265 requirement),
-    caps height at 720. Only ever applied to files already known to be >720p.
-  - `-tag:v hvc1` makes the H.265 stream playable by QuickTime/Apple tooling.
-  - `-progress pipe:1` emits `key=value` lines on stdout; the module parses
-    `out_time_ms` / `out_time` and the duration (obtained from the probe step
-    or `ffprobe` format section) to compute a 0..1 fraction for `onProgress`.
-  - `-nostdin` prevents ffmpeg from swallowing the parent's stdin.
+#### 6.5.1 Reference commands
+
+These two real-world commands are the reference material the builder is
+derived from. They are **not** used verbatim; the builder picks switches
+based on the analyzed attributes.
+
+Reference 1 — stream-copy audio, keep all streams:
+
+```sh
+/usr/bin/ffmpeg -i "$1" -nostdin \
+  -vf "scale=-2:720:flags=lanczos+accurate_rnd+full_chroma_int+full_chroma_inp" \
+  -pix_fmt nv12 \
+  -rc vbr \
+  -c:v hevc_nvenc \
+  -preset p7 \
+  -cq 23 \
+  -qmin 22 \
+  -qmax 30 \
+  -b:v 0 \
+  -rc-lookahead 48 \
+  -temporal-aq 1 \
+  -spatial-aq 1 \
+  -multipass fullres \
+  -c:a copy -map 0 \
+  -f mp4 "$1.265.mp4"
+```
+
+Reference 2 — AAC audio, curated stream map, faststart:
+
+```sh
+/usr/bin/ffmpeg -i "$1" -nostdin \
+  -vf "scale=-2:720:flags=lanczos+accurate_rnd+full_chroma_int+full_chroma_inp" \
+  -pix_fmt nv12 \
+  -c:v hevc_nvenc \
+  -preset p7 \
+  -rc vbr \
+  -cq 23 \
+  -qmin 22 \
+  -qmax 30 \
+  -b:v 0 \
+  -rc-lookahead 48 \
+  -temporal-aq 1 \
+  -spatial-aq 1 \
+  -multipass fullres \
+  -c:a aac -b:a 192k \
+  -map 0:v:0 -map 0:a? \
+  -sn \
+  -movflags +faststart \
+  -f mp4 "${1%.*}.265.mp4"
+```
+
+#### 6.5.2 Builder decision rules
+
+The builder assembles argv from these attribute-driven rules:
+
+| Concern | Rule |
+|---|---|
+| Input | `-i <input>` always; `-nostdin` always. |
+| Scale filter | Always `scale=-2:720:flags=lanczos+accurate_rnd+full_chroma_int+full_chroma_inp` (files in the queue are known >720p; `-2` keeps even width for H.265). |
+| Encoder | `hevc_nvenc` when available (hardware), else `libx265` (software fallback). |
+| NVENC options | Only when encoder is `hevc_nvenc`: `-pix_fmt nv12 -rc vbr -preset p7 -cq 23 -qmin 22 -qmax 30 -b:v 0 -rc-lookahead 48 -temporal-aq 1 -spatial-aq 1 -multipass fullres`. |
+| libx265 options | Only when encoder is `libx265`: `-pix_fmt yuv420p -tag:v hvc1 -crf 23 -preset medium` (hvc1 tag for Apple/QuickTime playability). |
+| Audio | Analysis-driven: if the source audio codec is already MP3 → `-c:a copy`; otherwise transcode to MP3 192k (`-c:a libmp3lame -b:a 192k`) per the project requirement. |
+| Stream mapping | `-map 0:v:0 -map 0:a?` plus `-sn` (drop subtitles) and no data/attachment streams — reference 2 style, producing a clean playable file. |
+| Faststart | Always `-movflags +faststart` (reference 2). |
+| Progress | Always `-progress pipe:1 -nostats -y` appended by the converter (not part of the pure builder). |
+| Output | `-f mp4 <output>`. |
+
+> **Open question (flagged, not resolved):** the original requirement says
+> MP3 audio, while reference 2 uses AAC 192k. The design above follows the
+> stated requirement (MP3, copy when source is already MP3). If AAC is
+> preferred for compatibility, only the audio rule in the table changes —
+> the builder architecture is unaffected.
+
+#### 6.5.3 Encoder selection
+
+- At startup, run `ffmpeg -hide_banner -encoders` once and check for
+  `hevc_nvenc`; cache the result for the run.
+- If NVENC is listed, use it; if a conversion with NVENC fails, retry that
+  file once with `libx265` before marking it failed (hardware/driver issues
+  are common and the fallback keeps the run going).
+
+### 6.6 `converter.js`
+
+- `convertTo720p(input, output, { ffmpegPath, spawn, onProgress, durationMs })`.
+- Builds argv via `buildFfmpegArgs` (§6.5), then spawns ffmpeg with it.
+- Parses `-progress pipe:1` stdout (`out_time_ms`, `progress=continue/end`)
+  into a 0..1 fraction for `onProgress`, using `durationMs` from the probe
+  analysis.
+- Resolves on ffmpeg exit code 0; rejects with stderr tail on failure.
 - Output path = input path + `.265.mp4` (e.g. `movie.mp4` →
   `movie.mp4.265.mp4`), computed by `outputPathFor(input)` (pure, tested).
-- Resolves on ffmpeg exit code 0; rejects with stderr tail on failure.
 - If the output file already exists, it is overwritten (`-y`).
 
-### 6.6 `verifier.js`
+### 6.7 `verifier.js`
 
 Two checks, both must pass:
 
@@ -180,7 +271,7 @@ Two checks, both must pass:
   `Promise<{ ok: boolean, reasons: string[] }>`.
 - `spawn` and `stat` are injectable for tests.
 
-### 6.7 `ui.js`
+### 6.8 `ui.js`
 
 - Thin wrapper over an injectable writable stream (default `process.stdout`).
 - Colors via ANSI escape codes, auto-disabled when the stream is not a TTY
@@ -194,7 +285,7 @@ Two checks, both must pass:
 - The timer used by the spinner is injectable so tests can drive it
   deterministically.
 
-### 6.8 `run.js` (orchestration)
+### 6.9 `run.js` (orchestration)
 
 Pipeline per invocation:
 
@@ -222,12 +313,12 @@ CLI args/env ──► cli.js ──► config
                               │
 folder ──► scanner.js ──► [mp4 paths]
                               │
-              probe.js (ffprobe) ──► height per file
+              probe.js (ffprobe) ──► Analysis (streams, duration)
                               │
               height > 720 ──► queue.js (FIFO)
                               │
-              converter.js (ffmpeg, progress) ──► <name>.mp4.265.mp4
-                              │
+              ffmpegArgs.js (analysis ──► argv) ──► converter.js (ffmpeg)
+                              │                        └──► <name>.mp4.265.mp4
               verifier.js (decode check + size) ──► ok?
                               │
               ok ──► unlink original ──► summary
@@ -287,3 +378,9 @@ folder ──► scanner.js ──► [mp4 paths]
   avoid flooding the terminal.
 - Non-TTY output (piping to a file) — colors and spinner frames degrade to
   plain lines.
+- Videos with subtitle/data streams — dropped via `-sn` and selective
+  `-map` so the output stays a clean playable file.
+- NVENC unavailable or failing — encoder detection at startup plus a
+  one-time `libx265` retry per file (§6.5.3).
+- Source audio already MP3 — copied instead of re-encoded (no quality loss,
+  faster); decided per-file from the probe analysis.
