@@ -60,7 +60,7 @@ can stay as native ESM modules bundled into one file.
 | Process spawning   | `node:child_process` `spawn`                       | Stdlib; needed for ffmpeg/ffprobe |
 | Terminal UI        | Hand-rolled ANSI helpers in `src/ui.js`            | Zero deps keeps SEA trivial; only colors, spinner, progress bar needed |
 | Tests              | `node:test` + `node:assert`                        | Built-in runner, no deps |
-| Packaging          | Node SEA (`sea-config.json` + `postject`)          | Single deployable binary |
+| Packaging          | Node SEA via built-in `--build-sea` (esbuild bundle) | Single deployable binary |
 
 Runtime dependencies: **zero**. This keeps the SEA bundle a single file with
 no `node_modules` to embed, and keeps the build simple.
@@ -338,18 +338,25 @@ folder ──► scanner.js ──► [mp4 paths]
 
 ## 9. SEA build
 
+Node.js v25.5+ (and therefore v26) ships a built-in `--build-sea` flag that
+generates the preparation blob **and** injects it into a copy of the Node
+binary in one step — no external `postject` tool required. This is the
+approach used here; it also avoids the postject segfault seen on stripped
+PIE Node binaries.
+
 - `package.json` scripts:
-  - `build:sea` — generates the SEA blob and injects it into a copy of the
-    Node binary via `postject`.
+  - `build:sea` — runs `scripts/build-sea.mjs`.
   - `test` — `node --test test/`.
-- `sea-config.json` points at the bundled entry. Because the app has zero
-  runtime dependencies and uses only stdlib + local ESM modules, the entry is
-  a small bundling step (or a single concatenated ESM file) — no third-party
-  bundler required; a ~30-line build script using `node:module`/`esbuild`-free
-  concatenation is acceptable, or `postject` + a generated blob from
-  `node --experimental-sea-config`.
-- The build script lives in `scripts/build-sea.mjs` and is documented in the
-  README.
+- Build steps (`scripts/build-sea.mjs`):
+  1. Bundle all ESM sources into a single CommonJS file with `esbuild`
+     (a devDependency; `node:` builtins stay external). SEA embeds one script,
+     and the app has zero runtime dependencies.
+  2. Write a `sea-config.json` with `main` (the bundle), `mainFormat:
+     "commonjs"`, `output` (the target executable), and
+     `disableExperimentalSEAWarning: true`.
+  3. Run `node --build-sea sea-config.json`, which produces the single
+     executable at `dist/auto720p`.
+- The build script is documented in the README.
 
 ## 10. Testing strategy
 

@@ -160,15 +160,16 @@ Each iteration ends with `npm test` passing before any commit
 
 **Tasks**
 
-- `scripts/build-sea.mjs`: produce `sea-config.json` blob from the ESM
-  sources (zero deps → simple concatenation/entry bundling), copy the Node
-  binary, inject with `postject` (devDependency), output `dist/auto720p`.
+- `scripts/build-sea.mjs`: bundle ESM sources to a single CJS file with
+  `esbuild` (devDependency), write `sea-config.json`, then run Node's
+  built-in `node --build-sea` to generate and inject the blob in one step
+  (no `postject`), output `dist/auto720p`.
 - README: usage, CLI params, env vars, build instructions, assumptions.
 
 **Tests**
 
-- `test/sea.test.js` (smoke): build script produces blob file; manual check
-  that `dist/auto720p --help` runs (documented, not in CI-critical tests).
+- Manual smoke check: `dist/auto720p --help` runs and a real folder converts
+  end-to-end (documented in README; not part of `npm test`).
 
 ## Iteration 9 — Hardening pass
 
