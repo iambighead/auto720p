@@ -1,0 +1,132 @@
+# auto720p
+
+Scan a folder tree for MP4 videos, re-encode anything taller than 720p down to
+720p using **H.265 video + MP3 audio**, verify the result, and delete the
+original only when the converted file is proven intact and smaller.
+
+Written in plain JavaScript (ESM) for **Node.js v26**. Ships as a single
+[SEA](https://nodejs.org/api/single-executable-applications.html) executable
+for deployment. Zero runtime dependencies.
+
+## How it works
+
+1. Recursively scan `--folder` for `*.mp4` files.
+2. Probe each file with `ffprobe`. Files **≤ 720p** are skipped; files
+   **> 720p** are queued.
+3. Process the queue **one video at a time**:
+   - Build an ffmpeg command from the file's analyzed attributes (never a
+     hardcoded command). Prefers the NVIDIA `hevc_nvenc` hardware encoder when
+     available, and automatically retries with `libx265` if the hardware
+     encoder fails.
+   - Scale to 720p (lanczos), H.265 video, MP3 audio (copied when the source
+     is already MP3), subtitles/data streams dropped, `+faststart`.
+   - Output is written next to the original as `<name>.mp4.265.mp4`.
+   - Verify the output: full decode with no errors **and** smaller than the
+     original.
+   - Only then delete the original. Failed files keep their original.
+4. Print a summary. Exit code `1` if any file failed.
+
+Re-runs are idempotent: files already ending in `.265.mp4` are ignored.
+
+## Requirements
+
+- Node.js **v26** (for running from source / building).
+- `ffmpeg` and `ffprobe` on `PATH`, or supplied via CLI parameters / env vars.
+
+## Usage
+
+```sh
+# From source
+node src/index.js --folder /path/to/videos
+
+# With explicit binary paths
+node src/index.js --folder /path/to/videos --ffmpeg /usr/bin/ffmpeg --ffprobe /usr/bin/ffprobe
+
+# From the built single executable
+./dist/auto720p --folder /path/to/videos
+```
+
+### Parameters
+
+| Parameter   | Env var           | Required | Default    | Meaning |
+|-------------|-------------------|----------|------------|---------|
+| `-f, --folder`  | `AUTO720P_FOLDER`  | yes      | —          | Root folder to scan recursively |
+| `--ffmpeg`      | `AUTO720P_FFMPEG`  | no       | `ffmpeg`   | Path to ffmpeg binary |
+| `--ffprobe`     | `AUTO720P_FFPROBE` | no       | `ffprobe`  | Path to ffprobe binary |
+| `-h, --help`    | —                 | no       | —          | Show help |
+
+CLI parameters take precedence over env vars; env vars over defaults.
+
+### Example run
+
+```console
+$ node src/index.js --folder ~/Videos
+i scanning /home/you/Videos for mp4 files...
+i found 3 mp4 file(s), encoder: hevc_nvenc
+· clip-a.mp4 1080p -> queue
+· clip-b.mp4 480p
+i clip-a.mp4: NVENC failed, retrying with libx265
+clip-a.mp4 [██████████████████████████████] 100.0%
+✓ clip-a.mp4 clip-a.mp4.265.mp4
+– clip-b.mp4 480p
+
+Summary
+  converted: 1
+  skipped  : 1
+  failed    : 0
+```
+
+## Build the single executable (SEA)
+
+```sh
+npm install        # installs esbuild (devDependency only)
+npm run build:sea  # produces dist/auto720p
+```
+
+The build bundles the ESM sources into one CommonJS file with esbuild, then
+uses Node's built-in `--build-sea` to inject it into a copy of the Node
+binary. The result is a self-contained `dist/auto720p` that runs without
+Node, npm, or `node_modules`.
+
+> Note: `--build-sea` requires Node.js v25.5+. Build with the same Node
+> version you intend to target.
+
+## Development
+
+```sh
+npm test           # run the unit test suite (node --test)
+npm start          # run from source
+```
+
+The test suite uses only the built-in `node:test` runner. Every module is
+written to be unit-testable via dependency injection (no real ffmpeg/ffprobe
+or filesystem needed in unit tests).
+
+## Assumptions
+
+- Single user, single instance at a time.
+- The job queue processes one video at a time.
+- `ffmpeg`/`ffprobe` are installed and reachable, or provided via CLI/env.
+- The scanned folders are writable (outputs are written, originals deleted).
+
+## Project layout
+
+```
+src/
+  index.js        entry point
+  cli.js          argument parsing + validation
+  scanner.js      recursive MP4 discovery
+  probe.js        ffprobe stream analysis
+  ffmpegArgs.js   attribute-driven ffmpeg command builder
+  queue.js        sequential FIFO job queue
+  converter.js    ffmpeg re-encode + progress
+  verifier.js     output integrity + size checks
+  ui.js           terminal UI (colors, spinner, progress bar)
+  run.js          pipeline orchestration
+scripts/
+  build-sea.mjs   single-executable build
+test/             unit tests (node:test)
+docs/
+  designs.md      detailed design
+  plans.md        implementation plan
+```
