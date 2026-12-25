@@ -86,6 +86,20 @@ test('status lines use icons per state', () => {
   assert.ok(out.includes('– c.mp4 480p'));
 });
 
+test('status queued uses green checkmark, plain uses uncolored period', () => {
+  const stream = fakeStream();
+  const ui = createUi({ stream, isTTY: true, colorEnabled: true });
+  ui.status('a.mp4', 'queued', '1080p');
+  ui.status('b.mp4', 'plain', '480p');
+  const out = stream.written.join('');
+  // queued: green-wrapped √
+  assert.ok(out.includes('\x1b[32m√\x1b[0m a.mp4'));
+  // plain: bare period with no ANSI color codes around it
+  assert.ok(out.includes('. b.mp4'));
+  const plainLine = out.split('\n').find((l) => l.includes('b.mp4'));
+  assert.ok(!/\x1b\[[0-9;]*m\./.test(plainLine), 'plain marker must not be colored');
+});
+
 test('summary prints counts', () => {
   const stream = fakeStream();
   const ui = createUi({ stream, isTTY: false, colorEnabled: false });

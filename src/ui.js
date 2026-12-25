@@ -44,16 +44,19 @@ export function createUi({
       writeLine(`${c('cyan', 'i')} ${text}`);
     },
 
-    /** Per-file result line. state: done | failed | skipped */
+    /** Per-file result line. state: done | failed | skipped | queued | plain */
     status(label, state, detail = '') {
       const map = {
         done: ['green', '✓'],
         failed: ['red', '✗'],
         skipped: ['yellow', '–'],
+        queued: ['green', '√'],
+        plain: [null, '.'],
       };
       const [color, icon] = map[state] ?? ['dim', '·'];
       const suffix = detail ? ` ${c('dim', detail)}` : '';
-      writeLine(`${c(color, icon)} ${label}${suffix}`);
+      const marker = color ? c(color, icon) : icon;
+      writeLine(`${marker} ${label}${suffix}`);
     },
 
     startSpinner(text) {

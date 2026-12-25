@@ -50,18 +50,22 @@ export async function run(config, deps = {}) {
 
     if (analysis.video.height <= HEIGHT_THRESHOLD) {
       skipped += 1;
-      ui.status(name, 'skipped', `${analysis.video.height}p`);
+      ui.status(name, 'plain', `${analysis.video.height}p`);
       continue;
     }
 
-    ui.status(name, 'info', `${analysis.video.height}p -> queue`);
+    ui.status(name, 'queued', `${analysis.video.height}p`);
     queue.add({ file, analysis });
   }
 
   // Phase 2: process the queue one at a time.
+  const totalJobs = queue.size;
+  let jobNum = 0;
   await queue.process(async ({ file, analysis }) => {
+    jobNum += 1;
     const name = path.basename(file);
     const output = outputPathFor(file);
+    const progressLabel = `${jobNum} / ${totalJobs} - ${name}`;
 
     // Convert with a progress bar (no spinner, to avoid line contention).
     // If the hardware encoder fails, retry once with the software encoder.
@@ -71,7 +75,7 @@ export async function run(config, deps = {}) {
         analysis,
         encoder,
         spawn,
-        onProgress: (f) => ui.progress(name, f),
+        onProgress: (f) => ui.progress(progressLabel, f),
       });
     } catch (err) {
       if (encoder !== 'hevc_nvenc') throw err;
@@ -82,7 +86,7 @@ export async function run(config, deps = {}) {
         analysis,
         encoder: 'libx265',
         spawn,
-        onProgress: (f) => ui.progress(name, f),
+        onProgress: (f) => ui.progress(progressLabel, f),
       });
     }
     ui.progressDone();

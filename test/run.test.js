@@ -115,12 +115,26 @@ test('run converts >720p, skips <=720p, deletes original after verify', async ()
   assert.ok(convertCall, 'expected an hevc_nvenc conversion call');
 });
 
+test('run prefixes progress with job counter (current / total - filename)', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'a.mp4': 1080, 'b.mp4': 1080 } });
+  await run(config, {
+    readdir: fakeReaddir(['/v/a.mp4', '/v/b.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  const labels = ui.events.filter((e) => e[0] === 'progress').map((e) => e[1]);
+  assert.ok(labels.includes('1 / 2 - a.mp4'), `expected "1 / 2 - a.mp4", got ${JSON.stringify(labels)}`);
+  assert.ok(labels.includes('2 / 2 - b.mp4'), `expected "2 / 2 - b.mp4", got ${JSON.stringify(labels)}`);
+});
+
 test('run retries with libx265 when NVENC conversion fails at runtime', async () => {
   const ui = fakeUi();
   const unlinked = [];
   const spawn = createRunSpawn({
     heights: { 'big.mp4': 1080 },
-    encoderAvailable: true,
     nvencConvertFails: true,
   });
 
