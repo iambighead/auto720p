@@ -29,7 +29,7 @@ export async function run(config, deps = {}) {
   const encoder = deps.encoder ?? 'hevc_nvenc';
 
   ui.info(`scanning ${folder} for mp4 files...`);
-  const files = await scanMp4Files(folder, { readdir });
+  const files = await scanMp4Files(folder, { readdir, exclude: config.exclude ?? [] });
   ui.info(`found ${files.length} mp4 file(s), encoder: ${encoder}`);
 
   const queue = createQueue();

@@ -60,6 +60,7 @@ node src/index.js --folder /path/to/videos --ffmpeg /usr/bin/ffmpeg --ffprobe /u
 | `-f, --folder`  | `AUTO720P_FOLDER`  | yes      | —          | Root folder to scan recursively |
 | `--ffmpeg`      | `AUTO720P_FFMPEG`  | no       | `ffmpeg`   | Path to ffmpeg binary |
 | `--ffprobe`     | `AUTO720P_FFPROBE` | no       | `ffprobe`  | Path to ffprobe binary |
+| `--exclude`     | —                 | no       | —          | Directory to skip while scanning; repeatable. Absolute or relative to the current folder |
 | `-h, --help`    | —                 | no       | —          | Show help |
 
 CLI parameters take precedence over env vars; env vars over defaults.

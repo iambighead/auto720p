@@ -62,3 +62,38 @@ test('scanMp4Files uses injected readdir', async () => {
   assert.equal(files.length, 2);
   assert.ok(calls.includes('/root/sub'));
 });
+
+test('scanMp4Files skips an excluded directory and everything beneath it', async () => {
+  const root = await makeFixture();
+  const files = await scanMp4Files(root, { exclude: [path.join(root, 'sub')] });
+  const names = files.map((f) => path.relative(root, f)).sort();
+  // sub/e.mp4 and sub/nested/f.mp4 must be gone; top-level mp4s remain.
+  assert.deepEqual(names, ['a.mp4', 'b.MP4']);
+});
+
+test('scanMp4Files exclude does not over-match a sibling with a shared prefix', async () => {
+  const root = await makeFixture();
+  await fs.mkdir(path.join(root, 'subother'));
+  await fs.writeFile(path.join(root, 'subother', 'g.mp4'), 'x');
+  const files = await scanMp4Files(root, { exclude: [path.join(root, 'sub')] });
+  const names = files.map((f) => path.basename(f));
+  assert.ok(names.includes('g.mp4'), 'subother must not be excluded by "sub"');
+  assert.ok(!names.includes('e.mp4'), 'sub must be excluded');
+});
+
+test('scanMp4Files supports multiple excluded directories', async () => {
+  const root = await makeFixture();
+  await fs.mkdir(path.join(root, 'other'));
+  await fs.writeFile(path.join(root, 'other', 'h.mp4'), 'x');
+  const files = await scanMp4Files(root, {
+    exclude: [path.join(root, 'sub'), path.join(root, 'other')],
+  });
+  const names = files.map((f) => path.basename(f)).sort();
+  assert.deepEqual(names, ['a.mp4', 'b.MP4']);
+});
+
+test('scanMp4Files returns nothing when the root itself is excluded', async () => {
+  const root = await makeFixture();
+  const files = await scanMp4Files(root, { exclude: [root] });
+  assert.deepEqual(files, []);
+});

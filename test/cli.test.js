@@ -55,10 +55,31 @@ test('parseCliArgs returns help flag', () => {
   assert.equal(cfg.help, true);
 });
 
+test('parseCliArgs parses --exclude as a repeatable array', () => {
+  const cfg = parseCliArgs(['--folder', '/v', '--exclude', '/a', '--exclude', '/b'], {});
+  assert.deepEqual(cfg.exclude, ['/a', '/b']);
+});
+
+test('parseCliArgs resolves relative --exclude against cwd', () => {
+  const cfg = parseCliArgs(['--folder', '/v', '--exclude', 'rel/dir'], {}, '/base');
+  assert.deepEqual(cfg.exclude, ['/base/rel/dir']);
+});
+
+test('parseCliArgs keeps absolute --exclude unchanged regardless of cwd', () => {
+  const cfg = parseCliArgs(['--folder', '/v', '--exclude', '/abs/dir'], {}, '/base');
+  assert.deepEqual(cfg.exclude, ['/abs/dir']);
+});
+
+test('parseCliArgs defaults exclude to an empty array', () => {
+  const cfg = parseCliArgs(['--folder', '/v'], {});
+  assert.deepEqual(cfg.exclude, []);
+});
+
 test('USAGE mentions all parameters', () => {
   assert.match(USAGE, /--folder/);
   assert.match(USAGE, /--ffmpeg/);
   assert.match(USAGE, /--ffprobe/);
+  assert.match(USAGE, /--exclude/);
 });
 
 test('validateFolder accepts a directory', async () => {

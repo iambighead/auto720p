@@ -1,5 +1,6 @@
 import { parseArgs } from 'node:util';
 import fs from 'node:fs/promises';
+import path from 'node:path';
 
 export class CliError extends Error {
   constructor(message) {
@@ -11,12 +12,14 @@ export class CliError extends Error {
 export const USAGE = `auto720p — re-encode MP4 videos above 720p to H.265
 
 Usage:
-  auto720p --folder <path> [--ffmpeg <path>] [--ffprobe <path>]
+  auto720p --folder <path> [--ffmpeg <path>] [--ffprobe <path>] [--exclude <dir>]
 
 Parameters:
   -f, --folder    Root folder to scan recursively for .mp4 files (required)
       --ffmpeg    Path to ffmpeg binary (default: ffmpeg from PATH)
       --ffprobe   Path to ffprobe binary (default: ffprobe from PATH)
+      --exclude   Directory to skip while scanning; repeatable. Absolute or
+                  relative to the current folder.
   -h, --help      Show this help
 
 Environment variables (used when the matching parameter is omitted):
@@ -24,9 +27,10 @@ Environment variables (used when the matching parameter is omitted):
 
 /**
  * Parse CLI arguments with env-var fallback. Pure: takes argv and env,
- * returns config or throws CliError.
+ * returns config or throws CliError. `cwd` (injectable for tests) anchors
+ * relative --exclude paths.
  */
-export function parseCliArgs(argv, env = {}) {
+export function parseCliArgs(argv, env = {}, cwd = process.cwd()) {
   let values;
   try {
     ({ values } = parseArgs({
@@ -35,6 +39,7 @@ export function parseCliArgs(argv, env = {}) {
         folder: { type: 'string', short: 'f' },
         ffmpeg: { type: 'string' },
         ffprobe: { type: 'string' },
+        exclude: { type: 'string', multiple: true },
         help: { type: 'boolean', short: 'h' },
       },
       allowPositionals: false,
@@ -55,6 +60,7 @@ export function parseCliArgs(argv, env = {}) {
     folder,
     ffmpeg: values.ffmpeg ?? env.AUTO720P_FFMPEG ?? 'ffmpeg',
     ffprobe: values.ffprobe ?? env.AUTO720P_FFPROBE ?? 'ffprobe',
+    exclude: (values.exclude ?? []).map((dir) => path.resolve(cwd, dir)),
   };
 }
 

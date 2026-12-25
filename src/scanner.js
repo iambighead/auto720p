@@ -6,13 +6,23 @@ import path from 'node:path';
  * - case-insensitive .mp4 match
  * - skips files already ending in .265.mp4 (idempotent re-runs)
  * - skips symlinks (files and directories) to avoid loops
+ * - skips directories listed in `exclude` (and anything beneath them);
+ *   exclude entries may be absolute or relative to the current folder
  * - returns sorted absolute paths
  * readdir is injectable for tests.
  */
-export async function scanMp4Files(root, { readdir = fs.readdir } = {}) {
+export async function scanMp4Files(root, { readdir = fs.readdir, exclude = [] } = {}) {
   const results = [];
+  const absRoot = path.resolve(root);
+  const excludeDirs = exclude.map((dir) => path.resolve(dir));
+
+  const isExcluded = (dir) => {
+    const abs = path.resolve(dir);
+    return excludeDirs.some((ex) => abs === ex || abs.startsWith(`${ex}${path.sep}`));
+  };
 
   async function walk(dir) {
+    if (isExcluded(dir)) return; // excluded directory (or beneath one): skip
     let entries;
     try {
       entries = await readdir(dir, { withFileTypes: true });
@@ -33,6 +43,6 @@ export async function scanMp4Files(root, { readdir = fs.readdir } = {}) {
     }
   }
 
-  await walk(root);
+  await walk(absRoot);
   return results.sort();
 }
