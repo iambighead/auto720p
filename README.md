@@ -28,6 +28,11 @@ for deployment. Zero runtime dependencies.
 
 Re-runs are idempotent: files already ending in `.265.mp4` are ignored.
 
+> **Safety:** the original file is only deleted after the converted file has
+> passed both integrity checks (clean full decode **and** smaller than the
+> original). If anything fails, the original is left untouched and the partial
+> output is kept for inspection.
+
 ## Requirements
 
 - Node.js **v26** (for running from source / building).
@@ -56,6 +61,13 @@ node src/index.js --folder /path/to/videos --ffmpeg /usr/bin/ffmpeg --ffprobe /u
 | `-h, --help`    | —                 | no       | —          | Show help |
 
 CLI parameters take precedence over env vars; env vars over defaults.
+
+### Exit codes
+
+| Code | Meaning |
+|------|---------|
+| `0`  | All queued files converted and verified (or nothing to do) |
+| `1`  | One or more files failed, or invalid arguments / missing folder |
 
 ### Example run
 
@@ -102,6 +114,20 @@ The test suite uses only the built-in `node:test` runner. Every module is
 written to be unit-testable via dependency injection (no real ffmpeg/ffprobe
 or filesystem needed in unit tests).
 
+## Troubleshooting
+
+- **`ffmpeg failed ... retrying with libx265`** — normal on machines without a
+  usable NVIDIA GPU. The tool assumes a GPU, then falls back to CPU per file.
+  To skip the failed GPU attempt, there is currently no flag; the fallback is
+  automatic.
+- **`folder not found` / `not a directory`** — check the `--folder` path.
+- **`ffmpeg failed for <file>`** — the source may be corrupt or use an
+  unsupported codec. The original is kept; see the stderr tail in the message.
+- **`output is not smaller than original`** — the source was already
+  efficiently encoded (e.g. low-motion 720p+ H.264). The original is kept.
+- **Permission errors** — the scanned folders must be writable (outputs are
+  written there and originals are deleted).
+
 ## Assumptions
 
 - Single user, single instance at a time.
@@ -130,3 +156,7 @@ docs/
   designs.md      detailed design
   plans.md        implementation plan
 ```
+
+## License
+
+MIT
