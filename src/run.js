@@ -3,7 +3,6 @@ import path from 'node:path';
 import { scanMp4Files } from './scanner.js';
 import { analyzeVideo } from './probe.js';
 import { createQueue } from './queue.js';
-import { detectEncoder } from './ffmpegArgs.js';
 import { convertTo720p, outputPathFor } from './converter.js';
 import { verifyOutput } from './verifier.js';
 
@@ -24,7 +23,9 @@ export async function run(config, deps = {}) {
   } = deps;
 
   const { folder, ffmpeg, ffprobe } = config;
-  const encoder = deps.encoder ?? await detectEncoder({ ffmpegPath: ffmpeg, spawn });
+  // Assume an NVIDIA GPU is available: build with hevc_nvenc by default.
+  // If that command fails (e.g. no GPU), fall back to CPU (libx265) per file.
+  const encoder = deps.encoder ?? 'hevc_nvenc';
 
   ui.info(`scanning ${folder} for mp4 files...`);
   const files = await scanMp4Files(folder, { readdir });

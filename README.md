@@ -15,9 +15,9 @@ for deployment. Zero runtime dependencies.
    **> 720p** are queued.
 3. Process the queue **one video at a time**:
    - Build an ffmpeg command from the file's analyzed attributes (never a
-     hardcoded command). Prefers the NVIDIA `hevc_nvenc` hardware encoder when
-     available, and automatically retries with `libx265` if the hardware
-     encoder fails.
+     hardcoded command). The command assumes an NVIDIA GPU and uses the
+     `hevc_nvenc` hardware encoder; if that fails (e.g. no GPU), it
+     automatically retries that file with the CPU encoder `libx265`.
    - Scale to 720p (lanczos), H.265 video, MP3 audio (copied when the source
      is already MP3), subtitles/data streams dropped, `+faststart`.
    - Output is written next to the original as `<name>.mp4.265.mp4`.

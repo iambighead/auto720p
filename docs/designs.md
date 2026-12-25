@@ -223,7 +223,7 @@ The builder assembles argv from these attribute-driven rules:
 |---|---|
 | Input | `-i <input>` always; `-nostdin` always. |
 | Scale filter | Always `scale=-2:720:flags=lanczos+accurate_rnd+full_chroma_int+full_chroma_inp` (files in the queue are known >720p; `-2` keeps even width for H.265). |
-| Encoder | `hevc_nvenc` when available (hardware), else `libx265` (software fallback). |
+| Encoder | Always `hevc_nvenc` (assume an NVIDIA GPU is available). The builder does not probe for encoder availability. |
 | NVENC options | Only when encoder is `hevc_nvenc`: `-pix_fmt nv12 -rc vbr -preset p7 -cq 23 -qmin 22 -qmax 30 -b:v 0 -rc-lookahead 48 -temporal-aq 1 -spatial-aq 1 -multipass fullres`. |
 | libx265 options | Only when encoder is `libx265`: `-pix_fmt yuv420p -tag:v hvc1 -crf 23 -preset medium` (hvc1 tag for Apple/QuickTime playability). |
 | Audio | Analysis-driven: if the source audio codec is already MP3 → `-c:a copy`; otherwise transcode to MP3 192k (`-c:a libmp3lame -b:a 192k`) per the project requirement. |
@@ -238,13 +238,17 @@ The builder assembles argv from these attribute-driven rules:
 > preferred for compatibility, only the audio rule in the table changes —
 > the builder architecture is unaffected.
 
-#### 6.5.3 Encoder selection
+#### 6.5.3 Encoder selection and CPU fallback
 
-- At startup, run `ffmpeg -hide_banner -encoders` once and check for
-  `hevc_nvenc`; cache the result for the run.
-- If NVENC is listed, use it; if a conversion with NVENC fails, retry that
-  file once with `libx265` before marking it failed (hardware/driver issues
-  are common and the fallback keeps the run going).
+- The constructed command **assumes an NVIDIA GPU is available** and always
+  uses `hevc_nvenc`. There is no encoder-availability probe.
+- If the NVENC command fails for a file — in practice because the GPU is
+  missing, unusable, or the driver rejects the job — that file is retried
+  **once** with the CPU encoder `libx265` before it is marked failed. This
+  keeps runs going on GPU-less machines and around transient hardware/driver
+  issues.
+- The retry is per-file: a GPU failure on one file does not change the
+  encoder assumed for the others.
 
 ### 6.6 `converter.js`
 
@@ -387,7 +391,7 @@ PIE Node binaries.
   plain lines.
 - Videos with subtitle/data streams — dropped via `-sn` and selective
   `-map` so the output stays a clean playable file.
-- NVENC unavailable or failing — encoder detection at startup plus a
-  one-time `libx265` retry per file (§6.5.3).
+- NVENC unavailable or failing — the command always assumes a GPU; a
+  one-time `libx265` retry per file covers missing/broken GPU (§6.5.3).
 - Source audio already MP3 — copied instead of re-encoded (no quality loss,
   faster); decided per-file from the probe analysis.

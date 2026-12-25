@@ -29,12 +29,11 @@ function fakeReaddir(files) {
 }
 
 /**
- * Dispatching fake spawn: routes by argv to encoder list, ffprobe, decode
- * check, or conversion.
+ * Dispatching fake spawn: routes by argv to ffprobe, decode check, or
+ * conversion.
  */
 function createRunSpawn({
   heights = {},
-  encoderAvailable = true,
   decodeOk = true,
   convertOk = true,
   audioCodec = 'aac',
@@ -49,13 +48,6 @@ function createRunSpawn({
     child.stdout.resume = () => {};
     queueMicrotask(() => {
       const joined = args.join(' ');
-      if (joined.includes('-encoders')) {
-        child.stdout.emit('data', Buffer.from(
-          encoderAvailable ? ' V..... hevc_nvenc\n V..... libx265\n' : ' V..... libx265\n',
-        ));
-        child.emit('close', 0);
-        return;
-      }
       if (joined.includes('-show_entries')) {
         const file = args[args.length - 1];
         const height = heights[path.basename(file)] ?? 1080;
@@ -118,23 +110,9 @@ test('run converts >720p, skips <=720p, deletes original after verify', async ()
   assert.equal(result.failed, 0);
   assert.deepEqual(unlinked, ['/v/big.mp4']);
 
-  // conversion used the detected NVENC encoder
+  // conversion used the assumed NVENC encoder
   const convertCall = spawn.calls.find((c) => c.args.join(' ').includes('hevc_nvenc'));
   assert.ok(convertCall, 'expected an hevc_nvenc conversion call');
-});
-
-test('run falls back to libx265 when NVENC unavailable', async () => {
-  const ui = fakeUi();
-  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 }, encoderAvailable: false });
-  await run(config, {
-    readdir: fakeReaddir(['/v/big.mp4']),
-    spawn,
-    stat: statFactory(),
-    unlink: async () => {},
-    ui,
-  });
-  const convertCall = spawn.calls.find((c) => c.args.join(' ').includes('libx265'));
-  assert.ok(convertCall, 'expected a libx265 conversion call');
 });
 
 test('run retries with libx265 when NVENC conversion fails at runtime', async () => {

@@ -62,21 +62,3 @@ export function buildFfmpegArgs({ analysis, input, output, encoder }) {
 
   return args;
 }
-
-/**
- * Detect the best available HEVC encoder. Runs `ffmpeg -encoders` once.
- * Returns 'hevc_nvenc' when listed, else 'libx265'.
- */
-export async function detectEncoder({ ffmpegPath = 'ffmpeg', spawn: spawnFn } = {}) {
-  const { spawn } = await import('node:child_process');
-  const run = spawnFn ?? spawn;
-  return new Promise((resolve) => {
-    const child = run(ffmpegPath, ['-hide_banner', '-encoders']);
-    let out = '';
-    child.stdout?.on('data', (d) => { out += d; });
-    child.on('error', () => resolve('libx265'));
-    child.on('close', () => {
-      resolve(out.includes('hevc_nvenc') ? 'hevc_nvenc' : 'libx265');
-    });
-  });
-}

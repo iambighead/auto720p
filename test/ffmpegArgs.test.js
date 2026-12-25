@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildFfmpegArgs, detectEncoder } from '../src/ffmpegArgs.js';
-import { createFakeSpawn } from './helpers/fake-spawn.js';
+import { buildFfmpegArgs } from '../src/ffmpegArgs.js';
 
 const analysisMp3 = {
   durationMs: 10000,
@@ -72,22 +71,4 @@ test('input position follows -i', () => {
   const iIdx = args.indexOf('-i');
   assert.equal(args[iIdx + 1], 'in.mp4');
   assert.ok(args.includes('-nostdin'));
-});
-
-test('detectEncoder picks hevc_nvenc when listed', async () => {
-  const spawn = createFakeSpawn({ stdout: ' V..... hevc_nvenc              nvenc H.264 (codec)\n V..... libx265              libx265 H.265\n' });
-  const enc = await detectEncoder({ ffmpegPath: 'ffmpeg', spawn });
-  assert.equal(enc, 'hevc_nvenc');
-});
-
-test('detectEncoder falls back to libx265', async () => {
-  const spawn = createFakeSpawn({ stdout: ' V..... libx265              libx265 H.265\n' });
-  const enc = await detectEncoder({ ffmpegPath: 'ffmpeg', spawn });
-  assert.equal(enc, 'libx265');
-});
-
-test('detectEncoder falls back to libx265 on spawn error', async () => {
-  const spawn = createFakeSpawn({ error: new Error('ENOENT') });
-  const enc = await detectEncoder({ ffmpegPath: 'nope', spawn });
-  assert.equal(enc, 'libx265');
 });
