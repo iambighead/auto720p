@@ -43,9 +43,26 @@ export function createFakeSpawn({ stdout = '', chunks = null, stderr = '', code 
 }
 
 /** Build a fake ffprobe JSON stdout for analyzeVideo. */
-export function fakeProbeJson({ height = 1080, width = 1920, audioCodec = 'aac', duration = '10.0', subtitles = 0 } = {}) {
+export function fakeProbeJson({
+  height = 1080,
+  width = 1920,
+  audioCodec = 'aac',
+  duration = '10.0',
+  subtitles = 0,
+  bitRate = '5000000',
+  frameRate = '30/1',
+} = {}) {
   const streams = [
-    { index: 0, codec_type: 'video', codec_name: 'h264', width, height, pix_fmt: 'yuv420p' },
+    {
+      index: 0,
+      codec_type: 'video',
+      codec_name: 'h264',
+      width,
+      height,
+      pix_fmt: 'yuv420p',
+      bit_rate: bitRate,
+      avg_frame_rate: frameRate,
+    },
   ];
   if (audioCodec !== null) {
     streams.push({ index: 1, codec_type: 'audio', codec_name: audioCodec, channels: 2, sample_rate: '48000' });
@@ -53,5 +70,5 @@ export function fakeProbeJson({ height = 1080, width = 1920, audioCodec = 'aac',
   for (let i = 0; i < subtitles; i += 1) {
     streams.push({ index: streams.length, codec_type: 'subtitle', codec_name: 'subrip' });
   }
-  return JSON.stringify({ streams, format: { duration } });
+  return JSON.stringify({ streams, format: { duration, bit_rate: bitRate } });
 }

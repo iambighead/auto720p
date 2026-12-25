@@ -3,19 +3,38 @@
  * No command is hardcoded — switches are chosen from the analyzed attributes.
  *
  * Decision rules (docs/designs.md §6.5.2):
- * - lanczos scale filter to height 720 (even width)
+ * - lanczos scale filter to height 720 (even width), frame rate capped at 30fps
+ * - video bitrate targeted at the source bitrate (when known)
  * - hevc_nvenc option block vs libx265 option block depending on encoder
  * - audio: copy when source is already mp3, else transcode to mp3 192k
  * - map video + first audio only, drop subtitles/data (-sn)
  * - always +faststart, mp4 muxer
  */
+const FPS_CAP = 30;
+
 export function buildFfmpegArgs({ analysis, input, output, encoder }) {
+  const video = analysis.video ?? {};
+  // Cap the frame rate at 30fps. Only resample when the source is faster than
+  // the cap (or its rate is unknown, so the cap can be enforced); sources at
+  // or below 30fps pass through untouched rather than being upsampled.
+  const scaleFilter = 'scale=-2:720:flags=lanczos+accurate_rnd+full_chroma_int+full_chroma_inp';
+  const frameRate = video.frameRate;
+  const needsFpsCap = frameRate == null || frameRate > FPS_CAP;
+  const vf = needsFpsCap
+    ? `${scaleFilter},fps=fps=${FPS_CAP}:round=near`
+    : scaleFilter;
+
   const args = [
     '-nostdin',
     '-i', input,
     '-vf',
-    'scale=-2:720:flags=lanczos+accurate_rnd+full_chroma_int+full_chroma_inp',
+    vf,
   ];
+
+  // Target a video bitrate similar to the source when the probe found one.
+  const sourceBitRate = Number.isFinite(video.bitRate) && video.bitRate > 0
+    ? Math.round(video.bitRate)
+    : null;
 
   if (encoder === 'hevc_nvenc') {
     args.push(
@@ -26,7 +45,9 @@ export function buildFfmpegArgs({ analysis, input, output, encoder }) {
       '-cq', '23',
       '-qmin', '22',
       '-qmax', '30',
-      '-b:v', '0',
+      // Target the source bitrate so the output stays close to it; fall back
+      // to 0 (quality-only VBR) when the probe could not determine one.
+      '-b:v', sourceBitRate !== null ? String(sourceBitRate) : '0',
       '-rc-lookahead', '48',
       '-temporal-aq', '1',
       '-spatial-aq', '1',
@@ -38,8 +59,14 @@ export function buildFfmpegArgs({ analysis, input, output, encoder }) {
       '-c:v', 'libx265',
       '-tag:v', 'hvc1',
       '-preset', 'medium',
-      '-crf', '23',
     );
+    if (sourceBitRate !== null) {
+      // Target the source bitrate (ABR) so the output stays close to it.
+      args.push('-b:v', String(sourceBitRate));
+    } else {
+      // No source bitrate known: fall back to constant-rate-factor quality.
+      args.push('-crf', '23');
+    }
   }
 
   // Audio: copy when source audio is already mp3, otherwise transcode.

@@ -8,8 +8,8 @@ export async function analyzeVideo(file, { ffprobePath = 'ffprobe', spawn: spawn
   const args = [
     '-v', 'error',
     '-show_entries',
-    'stream=index,codec_type,codec_name,width,height,pix_fmt,channels,sample_rate',
-    '-show_entries', 'format=duration',
+    'stream=index,codec_type,codec_name,width,height,pix_fmt,bit_rate,avg_frame_rate,channels,sample_rate',
+    '-show_entries', 'format=duration,bit_rate',
     '-of', 'json',
     file,
   ];
@@ -47,6 +47,14 @@ export async function analyzeVideo(file, { ffprobePath = 'ffprobe', spawn: spawn
 
   const durationSec = Number.parseFloat(data.format?.duration ?? '0');
 
+  // Source video bitrate (bits/s): prefer the video stream, fall back to the
+  // container's overall bitrate. Used to target a similar output bitrate.
+  const streamBitRate = Number.parseInt(video.bit_rate, 10);
+  const formatBitRate = Number.parseInt(data.format?.bit_rate, 10);
+  const videoBitRate = Number.isFinite(streamBitRate) && streamBitRate > 0
+    ? streamBitRate
+    : (Number.isFinite(formatBitRate) && formatBitRate > 0 ? formatBitRate : null);
+
   return {
     durationMs: Number.isFinite(durationSec) ? Math.round(durationSec * 1000) : 0,
     video: {
@@ -54,11 +62,28 @@ export async function analyzeVideo(file, { ffprobePath = 'ffprobe', spawn: spawn
       width: video.width,
       height: video.height,
       pixFmt: video.pix_fmt,
+      bitRate: videoBitRate,
+      frameRate: parseRate(video.avg_frame_rate),
     },
     audio,
     subtitleCount,
     otherStreamCount,
   };
+}
+
+/**
+ * Parse an ffprobe rate string like "30000/1001" or "25/1" into a number.
+ * Returns null for missing/zero/"N/A" rates.
+ */
+function parseRate(value) {
+  if (typeof value !== 'string') return null;
+  const match = /^(\d+)\/(\d+)$/.exec(value.trim());
+  if (!match) return null;
+  const num = Number.parseInt(match[1], 10);
+  const den = Number.parseInt(match[2], 10);
+  if (!Number.isFinite(num) || !Number.isFinite(den) || den === 0) return null;
+  const rate = num / den;
+  return rate > 0 ? rate : null;
 }
 
 function run(spawnFn, cmd, args) {

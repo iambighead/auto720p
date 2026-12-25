@@ -4,7 +4,7 @@ import { buildFfmpegArgs } from '../src/ffmpegArgs.js';
 
 const analysisMp3 = {
   durationMs: 10000,
-  video: { codec: 'h264', width: 1920, height: 1080, pixFmt: 'yuv420p' },
+  video: { codec: 'h264', width: 1920, height: 1080, pixFmt: 'yuv420p', bitRate: 5000000, frameRate: 60 },
   audio: [{ codec: 'mp3', channels: 2, sampleRate: '48000' }],
   subtitleCount: 0,
   otherStreamCount: 0,
@@ -30,12 +30,58 @@ test('NVENC path contains hardware options and lanczos filter', () => {
   assert.ok(!joined.includes('-crf'), 'NVENC path should not use crf');
 });
 
+test('frame rate is capped at 30fps in the video filter', () => {
+  const args = buildFfmpegArgs({ analysis: analysisAac, input: 'in.mp4', output: 'out.mp4', encoder: 'libx265' });
+  const vf = args[args.indexOf('-vf') + 1];
+  assert.ok(vf.includes('fps=fps=30:round=near'), `expected fps cap in filter, got: ${vf}`);
+  // the cap must come after the scale filter
+  assert.ok(vf.indexOf('scale=') < vf.indexOf('fps='), 'fps filter should follow scale');
+});
+
+test('frame rate filter is omitted when the source is at or below 30fps', () => {
+  const slow = { ...analysisAac, video: { ...analysisAac.video, frameRate: 24 } };
+  const args = buildFfmpegArgs({ analysis: slow, input: 'in.mp4', output: 'out.mp4', encoder: 'libx265' });
+  const vf = args[args.indexOf('-vf') + 1];
+  assert.ok(!vf.includes('fps='), `expected no fps filter for a 24fps source, got: ${vf}`);
+  assert.ok(vf.includes('scale=-2:720'), 'scale filter must still be present');
+});
+
+test('frame rate filter is applied when the source frame rate is unknown', () => {
+  const unknown = { ...analysisAac, video: { ...analysisAac.video, frameRate: null } };
+  const args = buildFfmpegArgs({ analysis: unknown, input: 'in.mp4', output: 'out.mp4', encoder: 'libx265' });
+  const vf = args[args.indexOf('-vf') + 1];
+  assert.ok(vf.includes('fps=fps=30:round=near'), `expected fps cap for an unknown rate, got: ${vf}`);
+});
+
+test('NVENC targets the source bitrate via -b:v', () => {
+  const args = buildFfmpegArgs({ analysis: analysisAac, input: 'in.mp4', output: 'out.mp4', encoder: 'hevc_nvenc' });
+  assert.equal(args[args.indexOf('-b:v') + 1], '5000000');
+});
+
+test('libx265 targets the source bitrate (ABR) when known', () => {
+  const args = buildFfmpegArgs({ analysis: analysisAac, input: 'in.mp4', output: 'out.mp4', encoder: 'libx265' });
+  assert.equal(args[args.indexOf('-b:v') + 1], '5000000');
+  assert.ok(!args.includes('-crf'), 'ABR mode should not set -crf');
+});
+
+test('bitrate falls back gracefully when the source bitrate is unknown', () => {
+  const noBitrate = {
+    ...analysisAac,
+    video: { ...analysisAac.video, bitRate: null },
+  };
+  const nvenc = buildFfmpegArgs({ analysis: noBitrate, input: 'in.mp4', output: 'out.mp4', encoder: 'hevc_nvenc' });
+  assert.equal(nvenc[nvenc.indexOf('-b:v') + 1], '0');
+  const x265 = buildFfmpegArgs({ analysis: noBitrate, input: 'in.mp4', output: 'out.mp4', encoder: 'libx265' });
+  assert.equal(x265[x265.indexOf('-crf') + 1], '23', 'x265 should fall back to CRF 23');
+  assert.ok(!x265.includes('-b:v'), 'x265 should not set -b:v without a source bitrate');
+});
+
 test('libx265 path contains software options and hvc1 tag', () => {
   const args = buildFfmpegArgs({ analysis: analysisAac, input: 'in.mp4', output: 'out.mp4', encoder: 'libx265' });
   const joined = args.join(' ');
   assert.ok(args.includes('libx265'));
   assert.ok(joined.includes('-tag:v hvc1'));
-  assert.ok(joined.includes('-crf 23'));
+  assert.ok(joined.includes('-preset medium'));
   assert.ok(joined.includes('-pix_fmt yuv420p'));
   assert.ok(!joined.includes('hevc_nvenc'));
   assert.ok(!joined.includes('-multipass'));

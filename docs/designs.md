@@ -223,9 +223,11 @@ The builder assembles argv from these attribute-driven rules:
 |---|---|
 | Input | `-i <input>` always; `-nostdin` always. |
 | Scale filter | Always `scale=-2:720:flags=lanczos+accurate_rnd+full_chroma_int+full_chroma_inp` (files in the queue are known >720p; `-2` keeps even width for H.265). |
+| Frame rate cap | When the source frame rate exceeds 30fps (or is unknown), append `,fps=fps=30:round=near` to cap it; sources at or below 30fps pass through unchanged (never upsampled). |
+| Video bitrate | Target the source video bitrate (from the probe) so the output stays close to it. NVENC: `-b:v <source>` (`0` when unknown). libx265: ABR `-b:v <source>` when known, else CRF 23. |
 | Encoder | Always `hevc_nvenc` (assume an NVIDIA GPU is available). The builder does not probe for encoder availability. |
-| NVENC options | Only when encoder is `hevc_nvenc`: `-pix_fmt nv12 -rc vbr -preset p7 -cq 23 -qmin 22 -qmax 30 -b:v 0 -rc-lookahead 48 -temporal-aq 1 -spatial-aq 1 -multipass fullres`. |
-| libx265 options | Only when encoder is `libx265`: `-pix_fmt yuv420p -tag:v hvc1 -crf 23 -preset medium` (hvc1 tag for Apple/QuickTime playability). |
+| NVENC options | Only when encoder is `hevc_nvenc`: `-pix_fmt nv12 -rc vbr -preset p7 -cq 23 -qmin 22 -qmax 30 -b:v <source\|0> -rc-lookahead 48 -temporal-aq 1 -spatial-aq 1 -multipass fullres`. |
+| libx265 options | Only when encoder is `libx265`: `-pix_fmt yuv420p -tag:v hvc1 -preset medium` plus `-b:v <source>` (ABR) when the source bitrate is known, else `-crf 23` (hvc1 tag for Apple/QuickTime playability). |
 | Audio | Analysis-driven: if the source audio codec is already MP3 → `-c:a copy`; otherwise transcode to MP3 192k (`-c:a libmp3lame -b:a 192k`) per the project requirement. |
 | Stream mapping | `-map 0:v:0 -map 0:a?` plus `-sn` (drop subtitles) and no data/attachment streams — reference 2 style, producing a clean playable file. |
 | Faststart | Always `-movflags +faststart` (reference 2). |
