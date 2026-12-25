@@ -5,6 +5,7 @@ import { analyzeVideo } from './probe.js';
 import { createQueue } from './queue.js';
 import { convertTo720p, outputPathFor } from './converter.js';
 import { verifyOutput } from './verifier.js';
+import { createEtaTracker, formatEta } from './eta.js';
 
 const HEIGHT_THRESHOLD = 720;
 
@@ -67,6 +68,13 @@ export async function run(config, deps = {}) {
     const output = outputPathFor(file);
     const progressLabel = `${jobNum} / ${totalJobs} - ${name}`;
 
+    // Track the processing rate and show a time-left estimate once past 2%.
+    const etaTracker = createEtaTracker();
+    const reportProgress = (f) => {
+      const etaMs = etaTracker.update(f);
+      ui.progress(progressLabel, f, f < 1 ? formatEta(etaMs) : '');
+    };
+
     // Convert with a progress bar (no spinner, to avoid line contention).
     // If the hardware encoder fails, retry once with the software encoder.
     try {
@@ -75,18 +83,19 @@ export async function run(config, deps = {}) {
         analysis,
         encoder,
         spawn,
-        onProgress: (f) => ui.progress(progressLabel, f),
+        onProgress: reportProgress,
       });
     } catch (err) {
       if (encoder !== 'hevc_nvenc') throw err;
       ui.progressDone();
       ui.info(`${name}: NVENC failed, retrying with libx265`);
+      etaTracker.reset();
       await convertTo720p(file, output, {
         ffmpegPath: ffmpeg,
         analysis,
         encoder: 'libx265',
         spawn,
-        onProgress: (f) => ui.progress(progressLabel, f),
+        onProgress: reportProgress,
       });
     }
     ui.progressDone();

@@ -97,8 +97,8 @@ export function createUi({
     },
 
     /** In-place progress line (TTY) or throttled plain line. */
-    progress(label, fraction) {
-      const text = `${label} ${this.progressBar(fraction)}`;
+    progress(label, fraction, eta = '') {
+      const text = `${label} ${this.progressBar(fraction)}${eta ? ` ${eta}` : ''}`;
       if (isTTY) {
         clearLine();
         stream.write(text);

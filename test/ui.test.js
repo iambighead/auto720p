@@ -53,6 +53,23 @@ test('progressBar clamps out-of-range fractions', () => {
   assert.match(ui.progressBar(2, 10), /100\.0%/);
 });
 
+test('progress appends the eta suffix after the percent', () => {
+  const stream = fakeStream();
+  const ui = createUi({ stream, isTTY: false, colorEnabled: false });
+  ui.progress('1 / 1 - a.mp4', 1, '5 minutes left');
+  const out = stream.written.join('');
+  assert.ok(out.includes('100.0% 5 minutes left'));
+});
+
+test('progress omits the eta suffix when empty', () => {
+  const stream = fakeStream();
+  const ui = createUi({ stream, isTTY: false, colorEnabled: false });
+  ui.progress('1 / 1 - a.mp4', 1);
+  const out = stream.written.join('');
+  assert.ok(out.includes('100.0%'));
+  assert.ok(!out.includes('left'));
+});
+
 test('spinner advances frames with injected timer', () => {
   const stream = fakeStream();
   const timer = fakeTimer();
