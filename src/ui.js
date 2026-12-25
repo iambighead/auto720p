@@ -1,0 +1,120 @@
+const FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+
+const COLOR = {
+  reset: '\x1b[0m',
+  green: '\x1b[32m',
+  red: '\x1b[31m',
+  yellow: '\x1b[33m',
+  cyan: '\x1b[36m',
+  dim: '\x1b[2m',
+  bold: '\x1b[1m',
+};
+
+/**
+ * Terminal UI: colors, spinner, progress bar, status lines.
+ * The writable stream and timer are injectable for tests.
+ * Colors auto-disable when the stream is not a TTY or NO_COLOR is set.
+ */
+export function createUi({
+  stream = process.stdout,
+  isTTY = Boolean(stream.isTTY),
+  colorEnabled = isTTY && !process.env.NO_COLOR,
+  setIntervalFn = setInterval,
+  clearIntervalFn = clearInterval,
+} = {}) {
+  const c = (color, text) => (colorEnabled ? `${COLOR[color]}${text}${COLOR.reset}` : text);
+
+  let spinnerTimer = null;
+  let spinnerFrame = 0;
+  let spinnerText = '';
+
+  function clearLine() {
+    if (isTTY) stream.write('\r\x1b[K');
+  }
+
+  function writeLine(text) {
+    clearLine();
+    stream.write(`${text}\n`);
+  }
+
+  return {
+    color: c,
+
+    info(text) {
+      writeLine(`${c('cyan', 'i')} ${text}`);
+    },
+
+    /** Per-file result line. state: done | failed | skipped */
+    status(label, state, detail = '') {
+      const map = {
+        done: ['green', '✓'],
+        failed: ['red', '✗'],
+        skipped: ['yellow', '–'],
+      };
+      const [color, icon] = map[state] ?? ['dim', '·'];
+      const suffix = detail ? ` ${c('dim', detail)}` : '';
+      writeLine(`${c(color, icon)} ${label}${suffix}`);
+    },
+
+    startSpinner(text) {
+      this.stopSpinner();
+      spinnerText = text;
+      // Non-TTY: no animation (frames would pile up when piped). Status and
+      // progress lines carry the output instead.
+      if (!isTTY) return;
+      spinnerFrame = 0;
+      const draw = () => {
+        clearLine();
+        stream.write(`${c('cyan', FRAMES[spinnerFrame])} ${text}`);
+        spinnerFrame = (spinnerFrame + 1) % FRAMES.length;
+      };
+      draw();
+      spinnerTimer = setIntervalFn(draw, 80);
+    },
+
+    updateSpinner(text) {
+      spinnerText = text;
+    },
+
+    stopSpinner() {
+      if (spinnerTimer !== null) {
+        clearIntervalFn(spinnerTimer);
+        spinnerTimer = null;
+        clearLine();
+      }
+    },
+
+    /** Render a progress bar string for fraction 0..1. */
+    progressBar(fraction, width = 30) {
+      const clamped = Math.min(1, Math.max(0, fraction));
+      const filled = Math.round(clamped * width);
+      const bar = '█'.repeat(filled) + '░'.repeat(width - filled);
+      const pct = (clamped * 100).toFixed(1).padStart(5);
+      return `[${bar}] ${pct}%`;
+    },
+
+    /** In-place progress line (TTY) or throttled plain line. */
+    progress(label, fraction) {
+      const text = `${label} ${this.progressBar(fraction)}`;
+      if (isTTY) {
+        clearLine();
+        stream.write(text);
+      } else {
+        // non-TTY: only print milestones to avoid flooding
+        if (fraction >= 1) writeLine(text);
+      }
+    },
+
+    progressDone() {
+      if (isTTY) clearLine();
+    },
+
+    summary({ converted, skipped, failed }) {
+      writeLine('');
+      writeLine(c('bold', 'Summary'));
+      writeLine(`  ${c('green', 'converted')}: ${converted}`);
+      writeLine(`  ${c('yellow', 'skipped')}  : ${skipped}`);
+      writeLine(`  ${c('red', 'failed')}    : ${failed}`);
+    },
+  };
+}

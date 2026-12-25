@@ -1,0 +1,72 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { verifyOutput } from '../src/verifier.js';
+import { createFakeSpawn } from './helpers/fake-spawn.js';
+
+const statFactory = (inSize, outSize) => async (p) => {
+  if (p === 'in.mp4') return { size: inSize };
+  if (p === 'out.mp4') return { size: outSize };
+  throw new Error(`ENOENT: ${p}`);
+};
+
+test('verifyOutput ok when decode clean and output smaller', async () => {
+  const spawn = createFakeSpawn({ code: 0, stderr: '' });
+  const verdict = await verifyOutput('in.mp4', 'out.mp4', {
+    spawn,
+    stat: statFactory(1000, 500),
+  });
+  assert.equal(verdict.ok, true);
+  assert.deepEqual(verdict.reasons, []);
+});
+
+test('verifyOutput not ok when decode reports errors', async () => {
+  const spawn = createFakeSpawn({ code: 0, stderr: 'moov atom not found' });
+  const verdict = await verifyOutput('in.mp4', 'out.mp4', {
+    spawn,
+    stat: statFactory(1000, 500),
+  });
+  assert.equal(verdict.ok, false);
+  assert.ok(verdict.reasons.some((r) => /decode check reported errors/.test(r)));
+});
+
+test('verifyOutput not ok when decode exits non-zero', async () => {
+  const spawn = createFakeSpawn({ code: 1, stderr: 'Invalid data' });
+  const verdict = await verifyOutput('in.mp4', 'out.mp4', {
+    spawn,
+    stat: statFactory(1000, 500),
+  });
+  assert.equal(verdict.ok, false);
+  assert.ok(verdict.reasons.some((r) => /decode check failed/.test(r)));
+});
+
+test('verifyOutput not ok when output not smaller', async () => {
+  const spawn = createFakeSpawn({ code: 0, stderr: '' });
+  const verdict = await verifyOutput('in.mp4', 'out.mp4', {
+    spawn,
+    stat: statFactory(500, 1000),
+  });
+  assert.equal(verdict.ok, false);
+  assert.ok(verdict.reasons.some((r) => /not smaller/.test(r)));
+});
+
+test('verifyOutput reports both reasons when both fail', async () => {
+  const spawn = createFakeSpawn({ code: 0, stderr: 'corrupt' });
+  const verdict = await verifyOutput('in.mp4', 'out.mp4', {
+    spawn,
+    stat: statFactory(100, 200),
+  });
+  assert.equal(verdict.ok, false);
+  assert.equal(verdict.reasons.length, 2);
+});
+
+test('verifyOutput runs decode check with correct argv', async () => {
+  const spawn = createFakeSpawn({ code: 0 });
+  await verifyOutput('in.mp4', 'out.mp4', {
+    ffmpegPath: '/usr/bin/ffmpeg',
+    spawn,
+    stat: statFactory(1000, 500),
+  });
+  const { cmd, args } = spawn.calls[0];
+  assert.equal(cmd, '/usr/bin/ffmpeg');
+  assert.deepEqual(args, ['-v', 'error', '-i', 'out.mp4', '-f', 'null', '-']);
+});

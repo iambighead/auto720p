@@ -1,0 +1,80 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { outputPathFor, convertTo720p } from '../src/converter.js';
+import { createFakeSpawn } from './helpers/fake-spawn.js';
+
+const analysis = {
+  durationMs: 10000,
+  video: { codec: 'h264', width: 1920, height: 1080, pixFmt: 'yuv420p' },
+  audio: [{ codec: 'aac', channels: 2, sampleRate: '48000' }],
+  subtitleCount: 0,
+  otherStreamCount: 0,
+};
+
+test('outputPathFor appends .265.mp4', () => {
+  assert.equal(outputPathFor('/v/movie.mp4'), '/v/movie.mp4.265.mp4');
+  assert.equal(outputPathFor('my video.mp4'), 'my video.mp4.265.mp4');
+  assert.equal(outputPathFor('élan.mp4'), 'élan.mp4.265.mp4');
+});
+
+test('convertTo720p reports increasing progress fractions ending at 1', async () => {
+  const spawn = createFakeSpawn({
+    chunks: [
+      'out_time_ms=2500000\nprogress=continue\n',
+      'out_time_ms=7500000\nprogress=continue\n',
+      'out_time_ms=10000000\nprogress=end\n',
+    ],
+  });
+  const fractions = [];
+  await convertTo720p('in.mp4', 'out.mp4', {
+    analysis,
+    spawn,
+    onProgress: (f) => fractions.push(f),
+  });
+  // 2.5s/10s, 7.5s/10s, then final 1
+  assert.deepEqual(fractions, [0.25, 0.75, 1]);
+});
+
+test('convertTo720p resolves on exit 0', async () => {
+  const spawn = createFakeSpawn({ code: 0 });
+  await convertTo720p('in.mp4', 'out.mp4', { analysis, spawn }); // no throw
+});
+
+test('convertTo720p rejects on non-zero exit with stderr', async () => {
+  const spawn = createFakeSpawn({ code: 1, stderr: 'Error: unable to parse' });
+  await assert.rejects(
+    () => convertTo720p('in.mp4', 'out.mp4', { analysis, spawn }),
+    /ffmpeg failed for in.mp4 \(exit 1\).*unable to parse/s,
+  );
+});
+
+test('convertTo720p builds argv with builder + progress flags', async () => {
+  const spawn = createFakeSpawn({ code: 0 });
+  await convertTo720p('in.mp4', 'out.mp4.265.mp4', {
+    ffmpegPath: '/usr/bin/ffmpeg',
+    analysis,
+    encoder: 'hevc_nvenc',
+    spawn,
+  });
+  const { cmd, args } = spawn.calls[0];
+  assert.equal(cmd, '/usr/bin/ffmpeg');
+  assert.equal(args[0], '-y');
+  const joined = args.join(' ');
+  assert.ok(joined.includes('hevc_nvenc'));
+  assert.ok(joined.includes('-progress pipe:1'));
+  assert.ok(joined.includes('-nostats'));
+  assert.ok(args[args.length - 1] === 'out.mp4.265.mp4' || args.includes('out.mp4.265.mp4'));
+});
+
+test('convertTo720p handles progress split across chunks', async () => {
+  const spawn = createFakeSpawn({
+    chunks: ['out_time_ms=500', '0000\nprogress=continue\n'],
+  });
+  const fractions = [];
+  await convertTo720p('in.mp4', 'out.mp4', {
+    analysis,
+    spawn,
+    onProgress: (f) => fractions.push(f),
+  });
+  assert.deepEqual(fractions, [0.5, 1]);
+});

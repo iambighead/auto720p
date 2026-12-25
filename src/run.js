@@ -1,0 +1,120 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { scanMp4Files } from './scanner.js';
+import { analyzeVideo } from './probe.js';
+import { createQueue } from './queue.js';
+import { detectEncoder } from './ffmpegArgs.js';
+import { convertTo720p, outputPathFor } from './converter.js';
+import { verifyOutput } from './verifier.js';
+
+const HEIGHT_THRESHOLD = 720;
+
+/**
+ * Full pipeline: scan -> probe -> enqueue -> convert -> verify -> cleanup.
+ * All side-effectful collaborators are injectable for tests.
+ * Returns { converted, skipped, failed, failures }.
+ */
+export async function run(config, deps = {}) {
+  const {
+    readdir,
+    spawn,
+    stat = fs.stat,
+    unlink = fs.unlink,
+    ui,
+  } = deps;
+
+  const { folder, ffmpeg, ffprobe } = config;
+  const encoder = deps.encoder ?? await detectEncoder({ ffmpegPath: ffmpeg, spawn });
+
+  ui.info(`scanning ${folder} for mp4 files...`);
+  const files = await scanMp4Files(folder, { readdir });
+  ui.info(`found ${files.length} mp4 file(s), encoder: ${encoder}`);
+
+  const queue = createQueue();
+  let skipped = 0;
+
+  // Phase 1: probe every file, enqueue those above 720p.
+  for (const file of files) {
+    const name = path.basename(file);
+    ui.startSpinner(`probing ${name}`);
+    let analysis;
+    try {
+      analysis = await analyzeVideo(file, { ffprobePath: ffprobe, spawn });
+    } catch (err) {
+      ui.stopSpinner();
+      ui.status(name, 'failed', err.message);
+      continue;
+    }
+    ui.stopSpinner();
+
+    if (analysis.video.height <= HEIGHT_THRESHOLD) {
+      skipped += 1;
+      ui.status(name, 'skipped', `${analysis.video.height}p`);
+      continue;
+    }
+
+    ui.status(name, 'info', `${analysis.video.height}p -> queue`);
+    queue.add({ file, analysis });
+  }
+
+  // Phase 2: process the queue one at a time.
+  await queue.process(async ({ file, analysis }) => {
+    const name = path.basename(file);
+    const output = outputPathFor(file);
+
+    // Convert with a progress bar (no spinner, to avoid line contention).
+    // If the hardware encoder fails, retry once with the software encoder.
+    try {
+      await convertTo720p(file, output, {
+        ffmpegPath: ffmpeg,
+        analysis,
+        encoder,
+        spawn,
+        onProgress: (f) => ui.progress(name, f),
+      });
+    } catch (err) {
+      if (encoder !== 'hevc_nvenc') throw err;
+      ui.progressDone();
+      ui.info(`${name}: NVENC failed, retrying with libx265`);
+      await convertTo720p(file, output, {
+        ffmpegPath: ffmpeg,
+        analysis,
+        encoder: 'libx265',
+        spawn,
+        onProgress: (f) => ui.progress(name, f),
+      });
+    }
+    ui.progressDone();
+
+    ui.startSpinner(`verifying ${name}`);
+    let verdict;
+    try {
+      verdict = await verifyOutput(file, output, { ffmpegPath: ffmpeg, spawn, stat });
+    } finally {
+      ui.stopSpinner();
+    }
+
+    if (!verdict.ok) {
+      throw new Error(`verification failed: ${verdict.reasons.join('; ')}`);
+    }
+
+    await unlink(file);
+    return { output };
+  });
+
+  // Phase 3: summary.
+  let converted = 0;
+  const failures = [];
+  for (const result of queue.results) {
+    if (result.status === 'done') {
+      converted += 1;
+      ui.status(path.basename(result.job.file), 'done', path.basename(result.value.output));
+    } else {
+      failures.push({ file: result.job.file, error: result.error.message });
+      ui.status(path.basename(result.job.file), 'failed', result.error.message);
+    }
+  }
+
+  ui.summary({ converted, skipped, failed: failures.length });
+  return { converted, skipped, failed: failures.length, failures };
+}

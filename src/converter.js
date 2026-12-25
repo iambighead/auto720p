@@ -1,0 +1,77 @@
+import { spawn } from 'node:child_process';
+import { buildFfmpegArgs } from './ffmpegArgs.js';
+
+/**
+ * Output path for a converted file: original name + ".265.mp4".
+ * e.g. movie.mp4 -> movie.mp4.265.mp4
+ */
+export function outputPathFor(input) {
+  return `${input}.265.mp4`;
+}
+
+/**
+ * Convert a video to 720p H.265 using the attribute-driven command builder.
+ * Reports progress as a 0..1 fraction via onProgress. Resolves on exit 0,
+ * rejects otherwise.
+ */
+export async function convertTo720p(input, output, {
+  ffmpegPath = 'ffmpeg',
+  analysis,
+  encoder = 'libx265',
+  spawn: spawnFn = spawn,
+  onProgress = () => {},
+} = {}) {
+  const args = [
+    '-y',
+    ...buildFfmpegArgs({ analysis, input, output, encoder }),
+    '-progress', 'pipe:1',
+    '-nostats',
+  ];
+
+  // ffmpeg out_time_ms is in microseconds; durationMs is in milliseconds.
+  const totalUs = (analysis?.durationMs ?? 0) * 1000;
+  let lastFraction = 0;
+
+  const handleProgressLine = (line) => {
+    const match = /^out_time_ms=(\d+)$/.exec(line.trim());
+    if (!match) return;
+    const us = Number.parseInt(match[1], 10);
+    if (!Number.isFinite(us) || us < 0 || totalUs <= 0) return;
+    const frac = Math.min(1, us / totalUs);
+    if (frac > lastFraction) {
+      lastFraction = frac;
+      onProgress(frac);
+    }
+  };
+
+  return new Promise((resolve, reject) => {
+    const child = spawnFn(ffmpegPath, args);
+    let stderr = '';
+    let buffer = '';
+
+    child.stdout.on('data', (chunk) => {
+      buffer += chunk;
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const line of lines) handleProgressLine(line);
+    });
+
+    child.stderr.on('data', (d) => { stderr += d; });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      if (buffer.trim()) handleProgressLine(buffer.trim());
+      if (code === 0) {
+        if (lastFraction < 1) onProgress(1);
+        resolve();
+      } else {
+        reject(new Error(`ffmpeg failed for ${input} (exit ${code}): ${tail(stderr)}`));
+      }
+    });
+  });
+}
+
+function tail(text, lines = 5) {
+  const t = String(text).trim();
+  if (!t) return '';
+  return t.split('\n').slice(-lines).join('\n');
+}

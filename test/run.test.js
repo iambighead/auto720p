@@ -1,0 +1,255 @@
+import { test } from 'node:test';
+import { EventEmitter } from 'node:events';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { run } from '../src/run.js';
+
+function fakeUi() {
+  const events = [];
+  return {
+    events,
+    info: (t) => events.push(['info', t]),
+    startSpinner: (t) => events.push(['spin-start', t]),
+    updateSpinner: (t) => events.push(['spin-update', t]),
+    stopSpinner: () => events.push(['spin-stop']),
+    status: (label, state, detail) => events.push(['status', label, state, detail]),
+    progress: (label, f) => events.push(['progress', label, f]),
+    progressDone: () => events.push(['progress-done']),
+    summary: (counts) => events.push(['summary', counts]),
+  };
+}
+
+function fakeReaddir(files) {
+  return async () => files.map((f) => ({
+    name: path.basename(f),
+    isFile: () => true,
+    isDirectory: () => false,
+    isSymbolicLink: () => false,
+  }));
+}
+
+/**
+ * Dispatching fake spawn: routes by argv to encoder list, ffprobe, decode
+ * check, or conversion.
+ */
+function createRunSpawn({
+  heights = {},
+  encoderAvailable = true,
+  decodeOk = true,
+  convertOk = true,
+  audioCodec = 'aac',
+  nvencConvertFails = false,
+} = {}) {
+  const calls = [];
+  function spawn(cmd, args) {
+    calls.push({ cmd, args });
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.stdout.resume = () => {};
+    queueMicrotask(() => {
+      const joined = args.join(' ');
+      if (joined.includes('-encoders')) {
+        child.stdout.emit('data', Buffer.from(
+          encoderAvailable ? ' V..... hevc_nvenc\n V..... libx265\n' : ' V..... libx265\n',
+        ));
+        child.emit('close', 0);
+        return;
+      }
+      if (joined.includes('-show_entries')) {
+        const file = args[args.length - 1];
+        const height = heights[path.basename(file)] ?? 1080;
+        const json = JSON.stringify({
+          streams: [
+            { index: 0, codec_type: 'video', codec_name: 'h264', width: 1920, height, pix_fmt: 'yuv420p' },
+            { index: 1, codec_type: 'audio', codec_name: audioCodec, channels: 2, sample_rate: '48000' },
+          ],
+          format: { duration: '10.0' },
+        });
+        child.stdout.emit('data', Buffer.from(json));
+        child.emit('close', 0);
+        return;
+      }
+      if (joined.includes('-f null')) {
+        if (!decodeOk) child.stderr.emit('data', Buffer.from('corrupt data'));
+        child.emit('close', decodeOk ? 0 : 1);
+        return;
+      }
+      // conversion
+      const isNvenc = joined.includes('hevc_nvenc');
+      const succeed = convertOk && !(nvencConvertFails && isNvenc);
+      if (succeed) {
+        child.stdout.emit('data', Buffer.from(
+          'out_time_ms=5000000\nprogress=continue\nout_time_ms=10000000\nprogress=end\n',
+        ));
+        child.emit('close', 0);
+      } else {
+        child.stderr.emit('data', Buffer.from('encode error'));
+        child.emit('close', 1);
+      }
+    });
+    return child;
+  }
+  spawn.calls = calls;
+  return spawn;
+}
+
+function statFactory() {
+  return async (p) => ({ size: p.endsWith('.265.mp4') ? 500 : 1000 });
+}
+
+const config = { folder: '/v', ffmpeg: 'ffmpeg', ffprobe: 'ffprobe' };
+
+test('run converts >720p, skips <=720p, deletes original after verify', async () => {
+  const ui = fakeUi();
+  const unlinked = [];
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080, 'small.mp4': 480 } });
+
+  const result = await run(config, {
+    readdir: fakeReaddir(['/v/big.mp4', '/v/small.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async (p) => { unlinked.push(p); },
+    ui,
+  });
+
+  assert.equal(result.converted, 1);
+  assert.equal(result.skipped, 1);
+  assert.equal(result.failed, 0);
+  assert.deepEqual(unlinked, ['/v/big.mp4']);
+
+  // conversion used the detected NVENC encoder
+  const convertCall = spawn.calls.find((c) => c.args.join(' ').includes('hevc_nvenc'));
+  assert.ok(convertCall, 'expected an hevc_nvenc conversion call');
+});
+
+test('run falls back to libx265 when NVENC unavailable', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 }, encoderAvailable: false });
+  await run(config, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  const convertCall = spawn.calls.find((c) => c.args.join(' ').includes('libx265'));
+  assert.ok(convertCall, 'expected a libx265 conversion call');
+});
+
+test('run retries with libx265 when NVENC conversion fails at runtime', async () => {
+  const ui = fakeUi();
+  const unlinked = [];
+  const spawn = createRunSpawn({
+    heights: { 'big.mp4': 1080 },
+    encoderAvailable: true,
+    nvencConvertFails: true,
+  });
+
+  const result = await run(config, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async (p) => { unlinked.push(p); },
+    ui,
+  });
+
+  assert.equal(result.converted, 1);
+  assert.equal(result.failed, 0);
+  assert.deepEqual(unlinked, ['/v/big.mp4']);
+
+  const isConvert = (c) => !c.args.join(' ').includes('-encoders');
+  const nvencAttempts = spawn.calls.filter((c) => isConvert(c) && c.args.join(' ').includes('hevc_nvenc'));
+  const x265Attempts = spawn.calls.filter((c) => isConvert(c) && c.args.join(' ').includes('libx265'));
+  assert.equal(nvencAttempts.length, 1, 'one failed NVENC attempt');
+  assert.equal(x265Attempts.length, 1, 'one libx265 retry');
+});
+
+test('run keeps original when conversion fails', async () => {
+  const ui = fakeUi();
+  const unlinked = [];
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 }, convertOk: false });
+
+  const result = await run(config, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async (p) => { unlinked.push(p); },
+    ui,
+  });
+
+  assert.equal(result.converted, 0);
+  assert.equal(result.failed, 1);
+  assert.deepEqual(unlinked, []);
+  assert.match(result.failures[0].error, /ffmpeg failed/);
+});
+
+test('run keeps original when verification fails', async () => {
+  const ui = fakeUi();
+  const unlinked = [];
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 }, decodeOk: false });
+
+  const result = await run(config, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async (p) => { unlinked.push(p); },
+    ui,
+  });
+
+  assert.equal(result.converted, 0);
+  assert.equal(result.failed, 1);
+  assert.deepEqual(unlinked, []);
+  assert.match(result.failures[0].error, /verification failed/);
+});
+
+test('run copies audio when source is already mp3', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 }, audioCodec: 'mp3' });
+  await run(config, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  const convertCall = spawn.calls.find((c) => c.args.join(' ').includes('-c:a'));
+  assert.ok(convertCall.args.join(' ').includes('-c:a copy'));
+});
+
+test('run reports probe failure and continues with other files', async () => {
+  const ui = fakeUi();
+  // ffprobe fails for bad.mp4 by returning non-zero: emulate via heights sentinel
+  const spawn = createRunSpawn({ heights: { 'good.mp4': 1080 } });
+  // override: make ffprobe fail for bad.mp4
+  const originalSpawn = spawn;
+  const wrappedSpawn = function (cmd, args) {
+    const file = args[args.length - 1];
+    if (args.join(' ').includes('-show_entries') && path.basename(file) === 'bad.mp4') {
+      const child = new EventEmitter();
+      child.stdout = new EventEmitter();
+      child.stderr = new EventEmitter();
+      child.stdout.resume = () => {};
+      queueMicrotask(() => {
+        child.stderr.emit('data', Buffer.from('moov atom not found'));
+        child.emit('close', 1);
+      });
+      return child;
+    }
+    return originalSpawn(cmd, args);
+  };
+
+  const result = await run(config, {
+    readdir: fakeReaddir(['/v/good.mp4', '/v/bad.mp4']),
+    spawn: wrappedSpawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+
+  assert.equal(result.converted, 1);
+  assert.equal(result.failed, 0); // probe failure is reported via status, not queue failure
+  const badStatus = ui.events.find((e) => e[0] === 'status' && e[1] === 'bad.mp4');
+  assert.ok(badStatus, 'expected a status line for bad.mp4');
+  assert.equal(badStatus[2], 'failed');
+});
