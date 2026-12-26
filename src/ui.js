@@ -19,10 +19,22 @@ export function createUi({
   stream = process.stdout,
   isTTY = Boolean(stream.isTTY),
   colorEnabled = isTTY && !process.env.NO_COLOR,
+  columns = stream.columns,
   setIntervalFn = setInterval,
   clearIntervalFn = clearInterval,
 } = {}) {
   const c = (color, text) => (colorEnabled ? `${COLOR[color]}${text}${COLOR.reset}` : text);
+
+  // Trim `text` so that text + reserved fits the terminal width, suffixing an
+  // ellipsis when it had to be cut. No-op when the width is unknown.
+  function fitLabel(text, reserved) {
+    if (!Number.isFinite(columns) || columns <= 0) return text;
+    const max = columns - reserved;
+    if (text.length <= max) return text;
+    if (max <= 0) return '';
+    if (max < 3) return '...'.slice(0, max);
+    return `${text.slice(0, max - 3)}...`;
+  }
 
   let spinnerTimer = null;
   let spinnerFrame = 0;
@@ -56,7 +68,9 @@ export function createUi({
       const [color, icon] = map[state] ?? ['dim', '·'];
       const suffix = detail ? ` ${c('dim', detail)}` : '';
       const marker = color ? c(color, icon) : icon;
-      writeLine(`${marker} ${label}${suffix}`);
+      // marker + space, plus the " detail" suffix when present.
+      const reserved = detail ? 3 + detail.length : 2;
+      writeLine(`${marker} ${fitLabel(label, reserved)}${suffix}`);
     },
 
     startSpinner(text) {
@@ -98,7 +112,9 @@ export function createUi({
 
     /** In-place progress line (TTY) or throttled plain line. */
     progress(label, fraction, eta = '') {
-      const text = `${label} ${this.progressBar(fraction)}${eta ? ` ${eta}` : ''}`;
+      // space + 39-char bar, plus the " eta" suffix when present.
+      const reserved = 40 + (eta ? eta.length + 1 : 0);
+      const text = `${fitLabel(label, reserved)} ${this.progressBar(fraction)}${eta ? ` ${eta}` : ''}`;
       if (isTTY) {
         clearLine();
         stream.write(text);

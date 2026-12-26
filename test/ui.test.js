@@ -126,3 +126,41 @@ test('summary prints counts', () => {
   assert.ok(out.includes('2'));
   assert.ok(out.includes('3'));
 });
+
+const stripAnsi = (s) => s.replace(/\x1b\[[0-9;]*m/g, '');
+
+test('status trims a long filename so the line fits the terminal width', () => {
+  const stream = fakeStream();
+  const ui = createUi({ stream, isTTY: false, colorEnabled: false, columns: 20 });
+  ui.status('a-very-long-filename.mp4', 'queued', '1080p');
+  const line = stripAnsi(stream.written.join('')).split('\n')[0];
+  assert.ok(line.includes('...'), 'ellipsis appended');
+  assert.ok(line.length <= 20, `line exceeds width: "${line}" (${line.length})`);
+});
+
+test('status leaves a filename that fits untouched', () => {
+  const stream = fakeStream();
+  const ui = createUi({ stream, isTTY: false, colorEnabled: false, columns: 40 });
+  ui.status('short.mp4', 'queued', '1080p');
+  const out = stream.written.join('');
+  assert.ok(out.includes('short.mp4'));
+  assert.ok(!out.includes('...'), 'no ellipsis when it fits');
+});
+
+test('status does not trim when the terminal width is unknown', () => {
+  const stream = fakeStream(); // no columns
+  const ui = createUi({ stream, isTTY: false, colorEnabled: false });
+  ui.status('a-very-long-filename.mp4', 'queued', '1080p');
+  const out = stream.written.join('');
+  assert.ok(out.includes('a-very-long-filename.mp4'), 'full filename kept');
+  assert.ok(!out.includes('...'));
+});
+
+test('progress trims a long label so the line fits the terminal width', () => {
+  const stream = fakeStream();
+  const ui = createUi({ stream, isTTY: false, colorEnabled: false, columns: 60 });
+  ui.progress('1 / 1 - a-very-long-filename.mp4', 1);
+  const line = stripAnsi(stream.written.join('')).split('\n')[0];
+  assert.ok(line.includes('...'), 'ellipsis appended');
+  assert.ok(line.length <= 60, `line exceeds width: "${line}" (${line.length})`);
+});
