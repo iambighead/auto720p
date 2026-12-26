@@ -20,6 +20,7 @@ export async function convertTo720p(input, output, {
   encoder = 'libx265',
   spawn: spawnFn = spawn,
   onProgress = () => {},
+  onChild = () => {},
 } = {}) {
   const args = [
     '-y',
@@ -46,6 +47,7 @@ export async function convertTo720p(input, output, {
 
   return new Promise((resolve, reject) => {
     const child = spawnFn(ffmpegPath, args);
+    onChild(child);
     let stderr = '';
     let buffer = '';
 

@@ -91,6 +91,12 @@ cursor to opt items out.
 |------|---------|
 | `0`  | All queued files converted and verified (or nothing to do) |
 | `1`  | One or more files failed, or invalid arguments / missing folder |
+| `130`| Interrupted (Ctrl+C / SIGTERM) |
+
+> **Interruption:** if you press Ctrl+C (or send `SIGTERM`) while a video is
+> being converted, the half-written `.265.mp4` output is removed — a notice is
+> printed so you know — and the original is left untouched, so no broken file
+> is ever left behind.
 
 ### Example run
 

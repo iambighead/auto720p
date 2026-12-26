@@ -8,6 +8,7 @@ import { verifyOutput } from './verifier.js';
 import { createEtaTracker, formatEta } from './eta.js';
 import { selectFromQueue } from './interactive.js';
 import { formatBytes } from './format.js';
+import { registerSignalCleanup } from './signals.js';
 
 const HEIGHT_THRESHOLD = 720;
 
@@ -31,129 +32,155 @@ export async function run(config, deps = {}) {
   const encoder = deps.encoder ?? 'hevc_nvenc';
   const selectFn = deps.selectFromQueue ?? selectFromQueue;
 
-  ui.info(`scanning ${folder} for mp4 files...`);
-  const files = await scanMp4Files(folder, { readdir, exclude: config.exclude ?? [] });
-  ui.info(`found ${files.length} mp4 file(s), encoder: ${encoder}`);
-
-  const queuedJobs = [];
-  let skipped = 0;
-
-  // Phase 1: probe every file, collect those above 720p.
-  for (const file of files) {
-    const name = path.basename(file);
-    ui.startSpinner(`probing ${name}`);
-    let analysis;
-    try {
-      analysis = await analyzeVideo(file, { ffprobePath: ffprobe, spawn });
-    } catch (err) {
-      ui.stopSpinner();
-      ui.status(name, 'failed', err.message);
-      continue;
-    }
-    ui.stopSpinner();
-
-    const size = formatBytes(analysis.sizeBytes);
-    const detail = size ? `${analysis.video.height}p / ${size}` : `${analysis.video.height}p`;
-
-    if (analysis.video.height <= HEIGHT_THRESHOLD) {
-      skipped += 1;
-      ui.status(name, 'plain', detail);
-      continue;
-    }
-
-    ui.status(name, 'queued', detail);
-    queuedJobs.push({ file, analysis });
-  }
-
-  // Optional interactive selection: the user toggles which videos to process.
-  let jobsToProcess = queuedJobs;
-  if (config.interactive) {
-    const selected = await selectFn(queuedJobs, deps);
-    if (selected === null) {
-      ui.summary({ converted: 0, skipped, failed: 0 });
-      return { converted: 0, skipped, failed: 0, failures: [] };
-    }
-    jobsToProcess = selected;
-  }
-
-  // Phase 2: process the selected jobs one at a time.
-  const queue = createQueue();
-  for (const job of jobsToProcess) queue.add(job);
-  const totalJobs = queue.size;
-  let jobNum = 0;
-  await queue.process(async ({ file, analysis }) => {
-    jobNum += 1;
-    const name = path.basename(file);
-    const output = outputPathFor(file);
-    const progressLabel = `${jobNum} / ${totalJobs} - ${name}`;
-
-    // Track the processing rate and show a time-left estimate once past 2%.
-    const etaTracker = createEtaTracker();
-    const reportProgress = (f) => {
-      const etaMs = etaTracker.update(f);
-      ui.progress(progressLabel, f, f < 1 ? formatEta(etaMs) : '');
-    };
-
-    // Convert with a progress bar (no spinner, to avoid line contention).
-    // If the hardware encoder fails, retry once with the software encoder.
-    try {
-      await convertTo720p(file, output, {
-        ffmpegPath: ffmpeg,
-        analysis,
-        encoder,
-        spawn,
-        onProgress: reportProgress,
-      });
-    } catch (err) {
-      if (encoder !== 'hevc_nvenc') throw err;
-      ui.progressDone();
-      ui.info(`${name}: NVENC failed, retrying with libx265`);
-      etaTracker.reset();
-      await convertTo720p(file, output, {
-        ffmpegPath: ffmpeg,
-        analysis,
-        encoder: 'libx265',
-        spawn,
-        onProgress: reportProgress,
-      });
-    }
-    ui.progressDone();
-
-    ui.startSpinner(`verifying ${name}`);
-    let verdict;
-    try {
-      verdict = await verifyOutput(file, output, {
-        ffmpegPath: ffmpeg,
-        spawn,
-        stat,
-        // With --keep the original is retained, so the size check is moot.
-        requireSmaller: !config.keep,
-      });
-    } finally {
-      ui.stopSpinner();
-    }
-
-    if (!verdict.ok) {
-      throw new Error(`verification failed: ${verdict.reasons.join('; ')}`);
-    }
-
-    if (!config.keep) await unlink(file);
-    return { output };
+  // Track the conversion in flight so an interrupting signal (Ctrl+C / TERM)
+  // can remove the half-written output before we exit.
+  let currentOutput = null;
+  let currentChild = null;
+  const unregisterSignals = registerSignalCleanup({
+    getPartialOutput: () => currentOutput,
+    stopChild: () => {
+      try { currentChild?.kill('SIGKILL'); } catch { /* already exited */ }
+    },
   });
 
-  // Phase 3: summary.
-  let converted = 0;
-  const failures = [];
-  for (const result of queue.results) {
-    if (result.status === 'done') {
-      converted += 1;
-      ui.status(path.basename(result.job.file), 'done', path.basename(result.value.output));
-    } else {
-      failures.push({ file: result.job.file, error: result.error.message });
-      ui.status(path.basename(result.job.file), 'failed', result.error.message);
-    }
-  }
+  try {
+    ui.info(`scanning ${folder} for mp4 files...`);
+    const files = await scanMp4Files(folder, { readdir, exclude: config.exclude ?? [] });
+    ui.info(`found ${files.length} mp4 file(s), encoder: ${encoder}`);
 
-  ui.summary({ converted, skipped, failed: failures.length });
-  return { converted, skipped, failed: failures.length, failures };
+    const queuedJobs = [];
+    let skipped = 0;
+
+    // Phase 1: probe every file, collect those above 720p.
+    for (const file of files) {
+      const name = path.basename(file);
+      ui.startSpinner(`probing ${name}`);
+      let analysis;
+      try {
+        analysis = await analyzeVideo(file, { ffprobePath: ffprobe, spawn });
+      } catch (err) {
+        ui.stopSpinner();
+        ui.status(name, 'failed', err.message);
+        continue;
+      }
+      ui.stopSpinner();
+
+      const size = formatBytes(analysis.sizeBytes);
+      const detail = size ? `${analysis.video.height}p / ${size}` : `${analysis.video.height}p`;
+
+      if (analysis.video.height <= HEIGHT_THRESHOLD) {
+        skipped += 1;
+        ui.status(name, 'plain', detail);
+        continue;
+      }
+
+      ui.status(name, 'queued', detail);
+      queuedJobs.push({ file, analysis });
+    }
+
+    // Optional interactive selection: the user toggles which videos to process.
+    let jobsToProcess = queuedJobs;
+    if (config.interactive) {
+      const selected = await selectFn(queuedJobs, deps);
+      if (selected === null) {
+        ui.summary({ converted: 0, skipped, failed: 0 });
+        return { converted: 0, skipped, failed: 0, failures: [] };
+      }
+      jobsToProcess = selected;
+    }
+
+    // Phase 2: process the selected jobs one at a time.
+    const queue = createQueue();
+    for (const job of jobsToProcess) queue.add(job);
+    const totalJobs = queue.size;
+    let jobNum = 0;
+    await queue.process(async ({ file, analysis }) => {
+      jobNum += 1;
+      const name = path.basename(file);
+      const output = outputPathFor(file);
+      const progressLabel = `${jobNum} / ${totalJobs} - ${name}`;
+
+      // Track the processing rate and show a time-left estimate once past 2%.
+      const etaTracker = createEtaTracker();
+      const reportProgress = (f) => {
+        const etaMs = etaTracker.update(f);
+        ui.progress(progressLabel, f, f < 1 ? formatEta(etaMs) : '');
+      };
+
+      // Mark this output as "in flight" so a signal can clean it up; clear it
+      // once the job is done (the output is then complete, not partial).
+      currentOutput = output;
+      currentChild = null;
+      try {
+        // Convert with a progress bar (no spinner, to avoid line contention).
+        // If the hardware encoder fails, retry once with the software encoder.
+        try {
+          await convertTo720p(file, output, {
+            ffmpegPath: ffmpeg,
+            analysis,
+            encoder,
+            spawn,
+            onProgress: reportProgress,
+            onChild: (child) => { currentChild = child; },
+          });
+        } catch (err) {
+          if (encoder !== 'hevc_nvenc') throw err;
+          ui.progressDone();
+          ui.info(`${name}: NVENC failed, retrying with libx265`);
+          etaTracker.reset();
+          await convertTo720p(file, output, {
+            ffmpegPath: ffmpeg,
+            analysis,
+            encoder: 'libx265',
+            spawn,
+            onProgress: reportProgress,
+            onChild: (child) => { currentChild = child; },
+          });
+        }
+        ui.progressDone();
+
+        ui.startSpinner(`verifying ${name}`);
+        let verdict;
+        try {
+          verdict = await verifyOutput(file, output, {
+            ffmpegPath: ffmpeg,
+            spawn,
+            stat,
+            // With --keep the original is retained, so the size check is moot.
+            requireSmaller: !config.keep,
+          });
+        } finally {
+          ui.stopSpinner();
+        }
+
+        if (!verdict.ok) {
+          throw new Error(`verification failed: ${verdict.reasons.join('; ')}`);
+        }
+
+        if (!config.keep) await unlink(file);
+        return { output };
+      } finally {
+        currentOutput = null;
+        currentChild = null;
+      }
+    });
+
+    // Phase 3: summary.
+    let converted = 0;
+    const failures = [];
+    for (const result of queue.results) {
+      if (result.status === 'done') {
+        converted += 1;
+        ui.status(path.basename(result.job.file), 'done', path.basename(result.value.output));
+      } else {
+        failures.push({ file: result.job.file, error: result.error.message });
+        ui.status(path.basename(result.job.file), 'failed', result.error.message);
+      }
+    }
+
+    ui.summary({ converted, skipped, failed: failures.length });
+    return { converted, skipped, failed: failures.length, failures };
+  } finally {
+    unregisterSignals();
+  }
 }

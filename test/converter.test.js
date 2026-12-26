@@ -78,3 +78,16 @@ test('convertTo720p handles progress split across chunks', async () => {
   });
   assert.deepEqual(fractions, [0.5, 1]);
 });
+
+test('convertTo720p passes the spawned child to onChild', async () => {
+  const spawn = createFakeSpawn({ code: 0 });
+  const children = [];
+  await convertTo720p('in.mp4', 'out.mp4', {
+    analysis,
+    spawn,
+    onChild: (child) => children.push(child),
+  });
+  assert.equal(children.length, 1, 'onChild called once per conversion');
+  assert.ok(children[0], 'onChild received the spawned child');
+  assert.ok(children[0].stdout, 'child exposes stdout');
+});
