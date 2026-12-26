@@ -164,3 +164,17 @@ test('progress trims a long label so the line fits the terminal width', () => {
   assert.ok(line.includes('...'), 'ellipsis appended');
   assert.ok(line.length <= 60, `line exceeds width: "${line}" (${line.length})`);
 });
+
+test('progress redraws at the new width when the terminal is resized', () => {
+  const stream = fakeStream();
+  stream.columns = 60;
+  const ui = createUi({ stream, isTTY: true, colorEnabled: false });
+  const lastDrawn = () => stripAnsi(stream.written.join('').split('\r\x1b[K').pop());
+
+  ui.progress('1 / 1 - a-very-long-filename.mp4', 0.5);
+  assert.equal(lastDrawn().length, 60, 'drawn to fit the initial 60-column width');
+
+  stream.columns = 40;
+  stream.emit('resize');
+  assert.equal(lastDrawn().length, 40, 'redrawn to fit the new 40-column width');
+});

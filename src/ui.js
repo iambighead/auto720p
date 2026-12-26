@@ -14,22 +14,31 @@ const COLOR = {
  * Terminal UI: colors, spinner, progress bar, status lines.
  * The writable stream and timer are injectable for tests.
  * Colors auto-disable when the stream is not a TTY or NO_COLOR is set.
+ *
+ * The terminal width is read live from the stream, so an in-progress line
+ * re-fits when the terminal is resized (a `resize` listener redraws it).
+ * Pass `columns` to pin a fixed width instead (used by tests).
  */
 export function createUi({
   stream = process.stdout,
   isTTY = Boolean(stream.isTTY),
   colorEnabled = isTTY && !process.env.NO_COLOR,
-  columns = stream.columns,
+  columns,
   setIntervalFn = setInterval,
   clearIntervalFn = clearInterval,
 } = {}) {
   const c = (color, text) => (colorEnabled ? `${COLOR[color]}${text}${COLOR.reset}` : text);
 
+  // Current terminal width: the pinned `columns` when given, else read live so
+  // a resize is picked up on the next draw.
+  const getWidth = () => (Number.isFinite(columns) ? columns : stream.columns);
+
   // Trim `text` so that text + reserved fits the terminal width, suffixing an
   // ellipsis when it had to be cut. No-op when the width is unknown.
   function fitLabel(text, reserved) {
-    if (!Number.isFinite(columns) || columns <= 0) return text;
-    const max = columns - reserved;
+    const width = getWidth();
+    if (!Number.isFinite(width) || width <= 0) return text;
+    const max = width - reserved;
     if (text.length <= max) return text;
     if (max <= 0) return '';
     if (max < 3) return '...'.slice(0, max);
@@ -39,6 +48,41 @@ export function createUi({
   let spinnerTimer = null;
   let spinnerFrame = 0;
   let spinnerText = '';
+  let currentProgress = null; // { label, fraction, eta } while a bar is showing
+
+  // Redraw the in-progress line (if any) at the current width; used on resize.
+  function redrawActive() {
+    if (!isTTY) return;
+    if (currentProgress) renderProgress();
+    else if (spinnerTimer !== null) stream.write(`${c('cyan', FRAMES[spinnerFrame])} ${spinnerText}`);
+  }
+
+  if (isTTY && typeof stream.on === 'function') {
+    stream.on('resize', redrawActive);
+  }
+
+  /** Render a progress bar string for fraction 0..1. */
+  function renderBar(fraction, width = 30) {
+    const clamped = Math.min(1, Math.max(0, fraction));
+    const filled = Math.round(clamped * width);
+    const bar = '█'.repeat(filled) + '░'.repeat(width - filled);
+    const pct = (clamped * 100).toFixed(1).padStart(5);
+    return `[${bar}] ${pct}%`;
+  }
+
+  // Draw the current progress line: in-place on a TTY, milestone-only otherwise.
+  function renderProgress() {
+    const { label, fraction, eta } = currentProgress;
+    // space + 39-char bar, plus the " eta" suffix when present.
+    const reserved = 40 + (eta ? eta.length + 1 : 0);
+    const text = `${fitLabel(label, reserved)} ${renderBar(fraction)}${eta ? ` ${eta}` : ''}`;
+    if (isTTY) {
+      clearLine();
+      stream.write(text);
+    } else if (fraction >= 1) {
+      writeLine(text);
+    }
+  }
 
   function clearLine() {
     if (isTTY) stream.write('\r\x1b[K');
@@ -103,28 +147,17 @@ export function createUi({
 
     /** Render a progress bar string for fraction 0..1. */
     progressBar(fraction, width = 30) {
-      const clamped = Math.min(1, Math.max(0, fraction));
-      const filled = Math.round(clamped * width);
-      const bar = '█'.repeat(filled) + '░'.repeat(width - filled);
-      const pct = (clamped * 100).toFixed(1).padStart(5);
-      return `[${bar}] ${pct}%`;
+      return renderBar(fraction, width);
     },
 
     /** In-place progress line (TTY) or throttled plain line. */
     progress(label, fraction, eta = '') {
-      // space + 39-char bar, plus the " eta" suffix when present.
-      const reserved = 40 + (eta ? eta.length + 1 : 0);
-      const text = `${fitLabel(label, reserved)} ${this.progressBar(fraction)}${eta ? ` ${eta}` : ''}`;
-      if (isTTY) {
-        clearLine();
-        stream.write(text);
-      } else {
-        // non-TTY: only print milestones to avoid flooding
-        if (fraction >= 1) writeLine(text);
-      }
+      currentProgress = { label, fraction, eta };
+      renderProgress();
     },
 
     progressDone() {
+      currentProgress = null;
       if (isTTY) clearLine();
     },
 
