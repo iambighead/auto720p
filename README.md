@@ -70,8 +70,8 @@ CLI parameters take precedence over env vars; env vars over defaults.
 
 With `-i` / `--interactive`, after scanning the tool shows the queued videos
 and lets you choose which ones to process before any encoding starts. The list
-is paginated when there are many videos. All videos start **unselected**; use
-the cursor to opt in.
+is paginated when there are many videos. All videos start **selected**; use the
+cursor to opt items out.
 
 | Key          | Action                                          |
 |--------------|-------------------------------------------------|

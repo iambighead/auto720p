@@ -4,7 +4,8 @@ import path from 'node:path';
 const DEFAULT_PAGE_SIZE = 10;
 
 /**
- * Interactive cursor-based selection over the queued videos.
+ * Interactive cursor-based selection over the queued videos. Every video
+ * starts selected; the cursor opts items back out.
  *
  * Keys:
  *   Up / Down    move the cursor; it wraps around the whole list
@@ -27,11 +28,14 @@ export function selectFromQueue(jobs, {
 } = {}) {
   return new Promise((resolve) => {
     const total = jobs.length;
-    const selected = new Set(); // nothing selected until the user opts in
+    const selected = new Set(jobs.map((_, i) => i)); // everything is queued by default
     let cursor = 0;
     let page = 0;
     let settled = false;
     const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    // Match ui.js: colour only on a TTY and when NO_COLOR is unset.
+    const colorOn = Boolean(output.isTTY) && !process.env.NO_COLOR;
+    const green = (text) => (colorOn ? `\x1b[32m${text}\x1b[0m` : text);
 
     const rl = readline.createInterface({ input, output });
 
@@ -57,13 +61,13 @@ export function selectFromQueue(jobs, {
       lines.push('');
       for (let i = start; i < end; i += 1) {
         const job = jobs[i];
-        const mark = selected.has(i) ? '[x]' : '[ ]';
+        const mark = selected.has(i) ? `[${green('√')}]` : '[ ]';
         const pointer = i === cursor ? '>' : ' ';
         const height = job.analysis?.video?.height ?? '?';
         lines.push(` ${pointer} ${mark} ${String(i + 1).padStart(3)}. ${path.basename(job.file)} (${height}p)`);
       }
       lines.push('');
-      lines.push('  up/down move  space toggle  left/right page  a all  n none  Enter process  q quit');
+      lines.push('  [space] toggle .  [<-/->] page .  [a] all .  [n] none .  [Enter] process .  [q] quit');
       // Clear the screen and redraw so moving/toggling feels in-place.
       output.write('\x1b[2J\x1b[H');
       output.write(`${lines.join('\n')}\n`);

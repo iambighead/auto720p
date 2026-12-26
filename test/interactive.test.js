@@ -19,6 +19,20 @@ function fakeOutput() {
   };
 }
 
+// TTY-capable fake: readline attaches a resize listener when output.isTTY.
+function fakeTtyOutput() {
+  const writes = [];
+  return {
+    writes,
+    isTTY: true,
+    columns: 80,
+    write(s) { writes.push(String(s)); return true; },
+    on() { return this; },
+    off() { return this; },
+    removeListener() { return this; },
+  };
+}
+
 function makeJobs(n) {
   return Array.from({ length: n }, (_, i) => ({
     file: `/v/video-${i + 1}.mp4`,
@@ -31,49 +45,51 @@ const UP = '\x1b[A';
 const RIGHT = '\x1b[C';
 const LEFT = '\x1b[D';
 
-test('Enter with nothing selected processes nothing', async () => {
+test('Enter processes every video by default', async () => {
   const jobs = makeJobs(3);
+  // All videos start selected, so a bare Enter queues the whole list.
   const result = await selectFromQueue(jobs, { input: fakeInput(['']), output: fakeOutput() });
-  assert.deepEqual(result, []);
+  assert.equal(result.length, 3);
 });
 
-test('space toggles the video under the cursor', async () => {
+test('space toggles the video under the cursor off', async () => {
   const jobs = makeJobs(3);
-  // cursor starts at item 1; space toggles it on, Enter confirms.
+  // Cursor starts on item 1; space deselects it (everything starts selected).
   const result = await selectFromQueue(jobs, { input: fakeInput([' ', '']), output: fakeOutput() });
-  assert.equal(result.length, 1);
-  assert.equal(result[0].file, '/v/video-1.mp4');
+  assert.equal(result.length, 2);
+  assert.ok(!result.some((j) => j.file === '/v/video-1.mp4'), 'cursor item toggled off');
 });
 
-test('space toggles twice to deselect', async () => {
+test('space twice restores the default selection', async () => {
   const jobs = makeJobs(3);
+  // Deselect then re-select the cursor item -> back to all selected.
   const result = await selectFromQueue(jobs, { input: fakeInput([' ', ' ', '']), output: fakeOutput() });
-  assert.deepEqual(result, []);
+  assert.equal(result.length, 3);
 });
 
 test('down moves the cursor and wraps around the list', async () => {
   const jobs = makeJobs(3);
-  // down x3 wraps the cursor back to item 1; space selects it.
+  // down x3 wraps the cursor back to item 1; space toggles it off.
   const result = await selectFromQueue(jobs, { input: fakeInput([DOWN, DOWN, DOWN, ' ', '']), output: fakeOutput() });
-  assert.equal(result.length, 1);
-  assert.equal(result[0].file, '/v/video-1.mp4');
+  assert.equal(result.length, 2);
+  assert.ok(!result.some((j) => j.file === '/v/video-1.mp4'), 'wrapped cursor landed on item 1');
 });
 
 test('up from the top wraps to the bottom', async () => {
   const jobs = makeJobs(3);
-  // up wraps cursor to item 3; space selects it.
+  // up wraps the cursor to item 3; space toggles it off.
   const result = await selectFromQueue(jobs, { input: fakeInput([UP, ' ', '']), output: fakeOutput() });
-  assert.equal(result.length, 1);
-  assert.equal(result[0].file, '/v/video-3.mp4');
+  assert.equal(result.length, 2);
+  assert.ok(!result.some((j) => j.file === '/v/video-3.mp4'), 'wrapped cursor landed on the last item');
 });
 
 test('right moves to the next page and left back', async () => {
   const jobs = makeJobs(25);
   const output = fakeOutput();
   const result = await selectFromQueue(jobs, { input: fakeInput([RIGHT, ' ', '']), output, pageSize: 10 });
-  // right -> page 2, cursor at item 11; space selects it.
-  assert.equal(result.length, 1);
-  assert.equal(result[0].file, '/v/video-11.mp4');
+  // right -> page 2, cursor on item 11; space toggles it off.
+  assert.equal(result.length, 24);
+  assert.ok(!result.some((j) => j.file === '/v/video-11.mp4'), 'cursor jumped to the next page');
   const all = output.writes.join('');
   assert.ok(all.includes('page 2/3'));
 });
@@ -99,14 +115,26 @@ test('EOF is treated as quit', async () => {
   assert.equal(result, null);
 });
 
-test('renders a cursor pointer and toggle marks', async () => {
+test('renders a cursor pointer and selection marks', async () => {
   const jobs = makeJobs(2);
   const output = fakeOutput();
+  // Space toggles item 1 off; item 2 stays selected (the default).
   await selectFromQueue(jobs, { input: fakeInput([' ', '']), output });
   const all = output.writes.join('');
   assert.ok(all.includes('>'), 'cursor pointer rendered');
-  assert.ok(all.includes('[x]'), 'selected item marked [x]');
+  assert.ok(all.includes('√'), 'selected item marked with a check');
   assert.ok(all.includes('[ ]'), 'unselected item marked [ ]');
   assert.ok(all.includes('video-1.mp4'));
   assert.ok(all.includes('1080p'));
+});
+
+test('colors the check mark green on a TTY', async () => {
+  const jobs = makeJobs(1);
+  const output = fakeTtyOutput();
+  await selectFromQueue(jobs, { input: fakeInput(['q']), output });
+  const all = output.writes.join('');
+  assert.ok(
+    all.includes('\x1b[32m√\x1b[0m'),
+    'selected check is wrapped in green ANSI codes',
+  );
 });
