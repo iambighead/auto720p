@@ -9,7 +9,7 @@ export async function analyzeVideo(file, { ffprobePath = 'ffprobe', spawn: spawn
     '-v', 'error',
     '-show_entries',
     'stream=index,codec_type,codec_name,width,height,pix_fmt,bit_rate,avg_frame_rate,channels,sample_rate',
-    '-show_entries', 'format=duration,bit_rate',
+    '-show_entries', 'format=duration,bit_rate,size',
     '-of', 'json',
     file,
   ];
@@ -55,8 +55,12 @@ export async function analyzeVideo(file, { ffprobePath = 'ffprobe', spawn: spawn
     ? streamBitRate
     : (Number.isFinite(formatBitRate) && formatBitRate > 0 ? formatBitRate : null);
 
+  // Container size in bytes (== file size for MP4); used for display only.
+  const sizeBytes = Number.parseInt(data.format?.size, 10);
+
   return {
     durationMs: Number.isFinite(durationSec) ? Math.round(durationSec * 1000) : 0,
+    sizeBytes: Number.isFinite(sizeBytes) && sizeBytes >= 0 ? sizeBytes : null,
     video: {
       codec: video.codec_name,
       width: video.width,

@@ -51,6 +51,7 @@ export function fakeProbeJson({
   subtitles = 0,
   bitRate = '5000000',
   frameRate = '30/1',
+  size = '1073741824',
 } = {}) {
   const streams = [
     {
@@ -70,5 +71,5 @@ export function fakeProbeJson({
   for (let i = 0; i < subtitles; i += 1) {
     streams.push({ index: streams.length, codec_type: 'subtitle', codec_name: 'subrip' });
   }
-  return JSON.stringify({ streams, format: { duration, bit_rate: bitRate } });
+  return JSON.stringify({ streams, format: { duration, bit_rate: bitRate, size } });
 }

@@ -36,7 +36,7 @@ function fakeTtyOutput() {
 function makeJobs(n) {
   return Array.from({ length: n }, (_, i) => ({
     file: `/v/video-${i + 1}.mp4`,
-    analysis: { video: { height: 1080 } },
+    analysis: { video: { height: 1080 }, sizeBytes: 2147483648 },
   }));
 }
 
@@ -137,4 +137,13 @@ test('colors the check mark green on a TTY', async () => {
     all.includes('\x1b[32m√\x1b[0m'),
     'selected check is wrapped in green ANSI codes',
   );
+});
+
+test('renders the file size after the resolution', async () => {
+  const jobs = makeJobs(1);
+  const output = fakeOutput();
+  await selectFromQueue(jobs, { input: fakeInput(['q']), output });
+  const all = output.writes.join('');
+  // 2147483648 bytes == 2GB
+  assert.ok(all.includes('1080p / 2GB'), `expected "1080p / 2GB" in line`);
 });

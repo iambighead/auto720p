@@ -38,6 +38,7 @@ function createRunSpawn({
   convertOk = true,
   audioCodec = 'aac',
   nvencConvertFails = false,
+  size = '2147483648',
 } = {}) {
   const calls = [];
   function spawn(cmd, args) {
@@ -56,7 +57,7 @@ function createRunSpawn({
             { index: 0, codec_type: 'video', codec_name: 'h264', width: 1920, height, pix_fmt: 'yuv420p' },
             { index: 1, codec_type: 'audio', codec_name: audioCodec, channels: 2, sample_rate: '48000' },
           ],
-          format: { duration: '10.0' },
+          format: { duration: '10.0', size },
         });
         child.stdout.emit('data', Buffer.from(json));
         child.emit('close', 0);
@@ -113,6 +114,25 @@ test('run converts >720p, skips <=720p, deletes original after verify', async ()
   // conversion used the assumed NVENC encoder
   const convertCall = spawn.calls.find((c) => c.args.join(' ').includes('hevc_nvenc'));
   assert.ok(convertCall, 'expected an hevc_nvenc conversion call');
+});
+
+test('run scan shows the file size after the resolution', async () => {
+  const ui = fakeUi();
+  // 2147483648 bytes == 2GB
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080, 'small.mp4': 480 } });
+
+  await run(config, {
+    readdir: fakeReaddir(['/v/big.mp4', '/v/small.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+
+  const queued = ui.events.find((e) => e[0] === 'status' && e[1] === 'big.mp4' && e[2] === 'queued');
+  const plain = ui.events.find((e) => e[0] === 'status' && e[1] === 'small.mp4' && e[2] === 'plain');
+  assert.equal(queued[3], '1080p / 2GB');
+  assert.equal(plain[3], '480p / 2GB');
 });
 
 test('run prefixes progress with job counter (current / total - filename)', async () => {

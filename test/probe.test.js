@@ -61,6 +61,22 @@ test('analyzeVideo extracts video bitrate and frame rate', async () => {
   assert.ok(Math.abs(analysis.video.frameRate - 29.97) < 0.01, `expected ~29.97, got ${analysis.video.frameRate}`);
 });
 
+test('analyzeVideo extracts the file size', async () => {
+  const spawn = createFakeSpawn({ stdout: fakeProbeJson({ size: '2147483648' }) });
+  const analysis = await analyzeVideo('/v/movie.mp4', { spawn });
+  assert.equal(analysis.sizeBytes, 2147483648);
+});
+
+test('analyzeVideo returns null sizeBytes when the format has no size', async () => {
+  const json = JSON.stringify({
+    streams: [{ index: 0, codec_type: 'video', codec_name: 'h264', width: 1920, height: 1080, pix_fmt: 'yuv420p' }],
+    format: { duration: '10.0' },
+  });
+  const spawn = createFakeSpawn({ stdout: json });
+  const analysis = await analyzeVideo('/v/movie.mp4', { spawn });
+  assert.equal(analysis.sizeBytes, null);
+});
+
 test('analyzeVideo falls back to format bitrate when the stream has none', async () => {
   const json = JSON.stringify({
     streams: [{ index: 0, codec_type: 'video', codec_name: 'h264', width: 1920, height: 1080, pix_fmt: 'yuv420p', avg_frame_rate: '25/1' }],

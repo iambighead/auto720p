@@ -7,6 +7,7 @@ import { convertTo720p, outputPathFor } from './converter.js';
 import { verifyOutput } from './verifier.js';
 import { createEtaTracker, formatEta } from './eta.js';
 import { selectFromQueue } from './interactive.js';
+import { formatBytes } from './format.js';
 
 const HEIGHT_THRESHOLD = 720;
 
@@ -51,13 +52,16 @@ export async function run(config, deps = {}) {
     }
     ui.stopSpinner();
 
+    const size = formatBytes(analysis.sizeBytes);
+    const detail = size ? `${analysis.video.height}p / ${size}` : `${analysis.video.height}p`;
+
     if (analysis.video.height <= HEIGHT_THRESHOLD) {
       skipped += 1;
-      ui.status(name, 'plain', `${analysis.video.height}p`);
+      ui.status(name, 'plain', detail);
       continue;
     }
 
-    ui.status(name, 'queued', `${analysis.video.height}p`);
+    ui.status(name, 'queued', detail);
     queuedJobs.push({ file, analysis });
   }
 
