@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { parseSize } from './format.js';
 
 export class CliError extends Error {
   constructor(message) {
@@ -12,7 +13,7 @@ export class CliError extends Error {
 export const USAGE = `auto720p — re-encode MP4 videos above 720p to H.265
 
 Usage:
-  auto720p --folder <path> [--ffmpeg <path>] [--ffprobe <path>] [--exclude <dir>] [-i] [-k]
+  auto720p --folder <path> [--ffmpeg <path>] [--ffprobe <path>] [--exclude <dir>] [-s <size>] [-i] [-k]
 
 Parameters:
   -f, --folder    Root folder to scan recursively for .mp4 files (required)
@@ -20,6 +21,8 @@ Parameters:
       --ffprobe   Path to ffprobe binary (default: ffprobe from PATH)
       --exclude   Directory to skip while scanning; repeatable. Absolute or
                   relative to the current folder.
+  -s, --size      Skip videos smaller than this size; they are not probed or
+                  queued. Suffix G for gigabytes, M for megabytes (e.g. 2G, 500M).
   -i, --interactive
                   After scanning, pick which queued videos to process
   -k, --keep      Keep the original files after conversion instead of deleting
@@ -44,6 +47,7 @@ export function parseCliArgs(argv, env = {}, cwd = process.cwd()) {
         ffmpeg: { type: 'string' },
         ffprobe: { type: 'string' },
         exclude: { type: 'string', multiple: true },
+        size: { type: 'string', short: 's' },
         interactive: { type: 'boolean', short: 'i' },
         keep: { type: 'boolean', short: 'k' },
         help: { type: 'boolean', short: 'h' },
@@ -61,12 +65,21 @@ export function parseCliArgs(argv, env = {}, cwd = process.cwd()) {
     throw new CliError(`missing required parameter: --folder\n\n${USAGE}`);
   }
 
+  let minSize = null;
+  if (values.size !== undefined) {
+    minSize = parseSize(values.size);
+    if (minSize === null) {
+      throw new CliError(`invalid --size value: "${values.size}" (use e.g. 2G or 500M)\n\n${USAGE}`);
+    }
+  }
+
   return {
     help: false,
     folder,
     ffmpeg: values.ffmpeg ?? env.AUTO720P_FFMPEG ?? 'ffmpeg',
     ffprobe: values.ffprobe ?? env.AUTO720P_FFPROBE ?? 'ffprobe',
     exclude: (values.exclude ?? []).map((dir) => path.resolve(cwd, dir)),
+    minSize,
     interactive: Boolean(values.interactive),
     keep: Boolean(values.keep),
   };

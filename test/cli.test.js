@@ -87,11 +87,33 @@ test('parseCliArgs parses -k / --keep', () => {
   assert.equal(parseCliArgs(['--folder', '/v'], {}).keep, false);
 });
 
+test('parseCliArgs parses -s / --size into minSize bytes', () => {
+  const GB = 1024 ** 3;
+  const MB = 1024 ** 2;
+  assert.equal(parseCliArgs(['--folder', '/v', '-s', '2G'], {}).minSize, 2 * GB);
+  assert.equal(parseCliArgs(['--folder', '/v', '--size', '500M'], {}).minSize, 500 * MB);
+  assert.equal(parseCliArgs(['--folder', '/v', '-s', '2g'], {}).minSize, 2 * GB);
+});
+
+test('parseCliArgs defaults minSize to null when --size is omitted', () => {
+  assert.equal(parseCliArgs(['--folder', '/v'], {}).minSize, null);
+});
+
+test('parseCliArgs throws on an invalid --size value', () => {
+  assert.throws(() => parseCliArgs(['--folder', '/v', '-s', 'bogus'], {}), (err) => {
+    assert.ok(err instanceof CliError);
+    assert.match(err.message, /invalid --size value/);
+    return true;
+  });
+  assert.throws(() => parseCliArgs(['--folder', '/v', '-s', '2'], {}), CliError); // no unit
+});
+
 test('USAGE mentions all parameters', () => {
   assert.match(USAGE, /--folder/);
   assert.match(USAGE, /--ffmpeg/);
   assert.match(USAGE, /--ffprobe/);
   assert.match(USAGE, /--exclude/);
+  assert.match(USAGE, /--size/);
   assert.match(USAGE, /--interactive/);
   assert.match(USAGE, /--keep/);
 });

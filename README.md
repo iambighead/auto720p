@@ -62,6 +62,7 @@ node src/index.js --folder /path/to/videos --ffmpeg /usr/bin/ffmpeg --ffprobe /u
 | `--ffmpeg`      | `AUTO720P_FFMPEG`  | no       | `ffmpeg`   | Path to ffmpeg binary |
 | `--ffprobe`     | `AUTO720P_FFPROBE` | no       | `ffprobe`  | Path to ffprobe binary |
 | `--exclude`     | —                 | no       | —          | Directory to skip while scanning; repeatable. Absolute or relative to the current folder |
+| `-s, --size`    | —                 | no       | —          | Skip videos smaller than this size (not probed or queued). Suffix `G` for gigabytes, `M` for megabytes (e.g. `2G`, `500M`) |
 | `-i, --interactive` | —             | no       | —          | After scanning, pick which queued videos to process |
 | `-k, --keep`    | —                 | no       | —          | Keep the original files after conversion (skips the size check; originals are always retained) |
 | `-h, --help`    | —                 | no       | —          | Show help |

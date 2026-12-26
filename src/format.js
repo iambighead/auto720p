@@ -1,5 +1,7 @@
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
 
+const SIZE_UNITS = { G: 1024 ** 3, M: 1024 ** 2 };
+
 /**
  * Human-readable file size, e.g. 2.3 GB -> "2.3GB", 54 MB -> "54MB".
  * Uses 1024-based units, one decimal place (a trailing ".0" is dropped), and
@@ -16,4 +18,18 @@ export function formatBytes(bytes) {
   const rounded = Math.round(value * 10) / 10;
   const num = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
   return `${num}${UNITS[unit]}`;
+}
+
+/**
+ * Parse a size string like "2G" (gigabytes) or "500M" (megabytes) into bytes.
+ * The unit is case-insensitive and an optional space before it is allowed.
+ * Returns null for missing/invalid input (no unit, non-numeric, negative).
+ */
+export function parseSize(input) {
+  if (typeof input !== 'string') return null;
+  const match = /^(\d+(?:\.\d+)?)\s*([GgMm])$/.exec(input.trim());
+  if (!match) return null;
+  const value = Number.parseFloat(match[1]);
+  if (!Number.isFinite(value) || value < 0) return null;
+  return value * SIZE_UNITS[match[2].toUpperCase()];
 }

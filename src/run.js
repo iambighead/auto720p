@@ -54,6 +54,20 @@ export async function run(config, deps = {}) {
     // Phase 1: probe every file, collect those above 720p.
     for (const file of files) {
       const name = path.basename(file);
+
+      // --size filter: skip files below the threshold before probing, so they
+      // are never checked and never queued (applies to interactive and not).
+      if (config.minSize) {
+        let fileSize = null;
+        try {
+          ({ size: fileSize } = await stat(file));
+        } catch { /* unreadable: do not filter, let the probe report it */ }
+        if (fileSize !== null && fileSize < config.minSize) {
+          skipped += 1;
+          continue;
+        }
+      }
+
       ui.startSpinner(`probing ${name}`);
       let analysis;
       try {

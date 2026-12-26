@@ -336,3 +336,71 @@ test('run interactive quits without processing when the selection is null', asyn
   assert.equal(result.failed, 0);
   assert.deepEqual(unlinked, [], 'nothing should be processed or deleted after quitting');
 });
+
+const GB = 1024 ** 3;
+
+test('run --size skips files below the threshold before probing', async () => {
+  const ui = fakeUi();
+  const unlinked = [];
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080, 'small.mp4': 1080 } });
+  // big.mp4 = 3GB (kept), small.mp4 = 1GB (filtered out by --size 2G)
+  const statBySize = async (p) => ({ size: p.endsWith('big.mp4') ? 3 * GB : 1 * GB });
+
+  const result = await run({ ...config, minSize: 2 * GB }, {
+    readdir: fakeReaddir(['/v/big.mp4', '/v/small.mp4']),
+    spawn,
+    stat: statBySize,
+    unlink: async (p) => { unlinked.push(p); },
+    ui,
+  });
+
+  assert.equal(result.converted, 1);
+  assert.equal(result.skipped, 1, 'the sub-threshold file counts as skipped');
+  assert.deepEqual(unlinked, ['/v/big.mp4']);
+
+  // small.mp4 must never be probed: it is filtered out before the check.
+  const probed = spawn.calls
+    .filter((c) => c.args.join(' ').includes('-show_entries'))
+    .map((c) => c.args[c.args.length - 1]);
+  assert.ok(probed.includes('/v/big.mp4'), 'big.mp4 should be probed');
+  assert.ok(!probed.includes('/v/small.mp4'), 'small.mp4 should not be probed');
+});
+
+test('run --size keeps a file exactly at the threshold', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'exact.mp4': 1080 } });
+  // Input is exactly the threshold; the (smaller) output keeps verification happy.
+  const statExact = async (p) => ({ size: p.endsWith('.265.mp4') ? 500 : 2 * GB });
+
+  const result = await run({ ...config, minSize: 2 * GB }, {
+    readdir: fakeReaddir(['/v/exact.mp4']),
+    spawn,
+    stat: statExact,
+    unlink: async () => {},
+    ui,
+  });
+
+  assert.equal(result.converted, 1, 'a file equal to the threshold is not "smaller than"');
+});
+
+test('run --size filters small files out of the interactive selection', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080, 'small.mp4': 1080 } });
+  const statBySize = async (p) => ({ size: p.endsWith('big.mp4') ? 3 * GB : 1 * GB });
+  let offered = null;
+
+  const result = await run({ ...config, interactive: true, minSize: 2 * GB }, {
+    readdir: fakeReaddir(['/v/big.mp4', '/v/small.mp4']),
+    spawn,
+    stat: statBySize,
+    unlink: async () => {},
+    ui,
+    selectFromQueue: async (jobs) => {
+      offered = jobs.map((j) => j.file);
+      return jobs;
+    },
+  });
+
+  assert.deepEqual(offered, ['/v/big.mp4'], 'only the file at or above --size is offered');
+  assert.equal(result.converted, 1);
+});

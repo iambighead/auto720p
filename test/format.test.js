@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatBytes } from '../src/format.js';
+import { formatBytes, parseSize } from '../src/format.js';
 
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
@@ -26,4 +26,33 @@ test('formatBytes returns null for missing or invalid input', () => {
   assert.equal(formatBytes(undefined), null);
   assert.equal(formatBytes(-5), null);
   assert.equal(formatBytes(Number.NaN), null);
+});
+
+test('parseSize converts G and M suffixes to bytes', () => {
+  assert.equal(parseSize('2G'), 2 * GB);
+  assert.equal(parseSize('500M'), 500 * MB);
+  assert.equal(parseSize('1G'), GB);
+});
+
+test('parseSize is case-insensitive and tolerates a space before the unit', () => {
+  assert.equal(parseSize('2g'), 2 * GB);
+  assert.equal(parseSize('500m'), 500 * MB);
+  assert.equal(parseSize('2 G'), 2 * GB);
+  assert.equal(parseSize('  500M  '), 500 * MB);
+});
+
+test('parseSize supports fractional values', () => {
+  assert.equal(parseSize('2.5G'), 2.5 * GB);
+  assert.equal(parseSize('0.5M'), 0.5 * MB);
+});
+
+test('parseSize returns null for invalid input', () => {
+  assert.equal(parseSize(''), null);
+  assert.equal(parseSize('2'), null); // no unit
+  assert.equal(parseSize('G'), null); // no number
+  assert.equal(parseSize('2X'), null); // unknown unit
+  assert.equal(parseSize('abc'), null);
+  assert.equal(parseSize(null), null);
+  assert.equal(parseSize(undefined), null);
+  assert.equal(parseSize(-1), null);
 });
