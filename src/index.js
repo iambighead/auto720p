@@ -2,6 +2,7 @@
 import { parseCliArgs, validateFolder, CliError, USAGE } from './cli.js';
 import { run } from './run.js';
 import { createUi } from './ui.js';
+import { VERSION } from './version.js';
 
 async function main() {
   const ui = createUi();
@@ -10,6 +11,11 @@ async function main() {
 
     if (config.help) {
       process.stdout.write(`${USAGE}\n`);
+      return 0;
+    }
+
+    if (config.version) {
+      process.stdout.write(`auto720p v${VERSION}\n`);
       return 0;
     }
 

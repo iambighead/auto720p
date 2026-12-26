@@ -55,6 +55,11 @@ test('parseCliArgs returns help flag', () => {
   assert.equal(cfg.help, true);
 });
 
+test('parseCliArgs returns version flag without requiring --folder', () => {
+  assert.equal(parseCliArgs(['--version'], {}).version, true);
+  assert.equal(parseCliArgs(['-v'], {}).version, true);
+});
+
 test('parseCliArgs parses --exclude as a repeatable array', () => {
   const cfg = parseCliArgs(['--folder', '/v', '--exclude', '/a', '--exclude', '/b'], {});
   assert.deepEqual(cfg.exclude, ['/a', '/b']);
@@ -116,6 +121,7 @@ test('USAGE mentions all parameters', () => {
   assert.match(USAGE, /--size/);
   assert.match(USAGE, /--interactive/);
   assert.match(USAGE, /--keep/);
+  assert.match(USAGE, /--version/);
 });
 
 test('validateFolder accepts a directory', async () => {

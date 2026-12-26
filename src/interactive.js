@@ -1,6 +1,7 @@
 import readline from 'node:readline';
 import path from 'node:path';
 import { formatBytes } from './format.js';
+import { VERSION } from './version.js';
 
 const DEFAULT_PAGE_SIZE = 10;
 
@@ -59,7 +60,7 @@ export function selectFromQueue(jobs, {
       const start = page * pageSize;
       const end = Math.min(start + pageSize, total);
       const lines = [];
-      lines.push(bold('auto720p'));
+      lines.push(bold(`auto720p v${VERSION}`));
       lines.push(`Queued videos — ${selected.size}/${total} selected  (page ${page + 1}/${totalPages})`);
       lines.push('');
       for (let i = start; i < end; i += 1) {

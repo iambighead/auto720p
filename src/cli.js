@@ -2,6 +2,7 @@ import { parseArgs } from 'node:util';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parseSize } from './format.js';
+import { VERSION } from './version.js';
 
 export class CliError extends Error {
   constructor(message) {
@@ -27,6 +28,7 @@ Parameters:
                   After scanning, pick which queued videos to process
   -k, --keep      Keep the original files after conversion instead of deleting
                   them (the size check is skipped; originals are always kept)
+  -v, --version   Show the version and exit
   -h, --help      Show this help
 
 Environment variables (used when the matching parameter is omitted):
@@ -50,6 +52,7 @@ export function parseCliArgs(argv, env = {}, cwd = process.cwd()) {
         size: { type: 'string', short: 's' },
         interactive: { type: 'boolean', short: 'i' },
         keep: { type: 'boolean', short: 'k' },
+        version: { type: 'boolean', short: 'v' },
         help: { type: 'boolean', short: 'h' },
       },
       allowPositionals: false,
@@ -59,6 +62,7 @@ export function parseCliArgs(argv, env = {}, cwd = process.cwd()) {
   }
 
   if (values.help) return { help: true };
+  if (values.version) return { version: true };
 
   const folder = values.folder ?? env.AUTO720P_FOLDER;
   if (!folder) {
@@ -75,6 +79,7 @@ export function parseCliArgs(argv, env = {}, cwd = process.cwd()) {
 
   return {
     help: false,
+    version: false,
     folder,
     ffmpeg: values.ffmpeg ?? env.AUTO720P_FFMPEG ?? 'ffmpeg',
     ffprobe: values.ffprobe ?? env.AUTO720P_FFPROBE ?? 'ffprobe',

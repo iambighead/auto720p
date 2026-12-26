@@ -65,6 +65,7 @@ node src/index.js --folder /path/to/videos --ffmpeg /usr/bin/ffmpeg --ffprobe /u
 | `-s, --size`    | —                 | no       | —          | Skip videos smaller than this size (not probed or queued). Suffix `G` for gigabytes, `M` for megabytes (e.g. `2G`, `500M`) |
 | `-i, --interactive` | —             | no       | —          | After scanning, pick which queued videos to process |
 | `-k, --keep`    | —                 | no       | —          | Keep the original files after conversion (skips the size check; originals are always retained) |
+| `-v, --version` | —                 | no       | —          | Show the version and exit |
 | `-h, --help`    | —                 | no       | —          | Show help |
 
 CLI parameters take precedence over env vars; env vars over defaults.
@@ -103,7 +104,7 @@ cursor to opt items out.
 
 ```console
 $ node src/index.js --folder ~/Videos
-auto720p
+auto720p v0.0.1
 i scanning /home/you/Videos for mp4 files...
 i found 3 mp4 file(s), encoder: hevc_nvenc
 · clip-a.mp4 1080p -> queue

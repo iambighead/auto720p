@@ -9,6 +9,7 @@ import { createEtaTracker, formatEta } from './eta.js';
 import { selectFromQueue } from './interactive.js';
 import { formatBytes } from './format.js';
 import { registerSignalCleanup } from './signals.js';
+import { VERSION } from './version.js';
 
 const HEIGHT_THRESHOLD = 720;
 
@@ -44,7 +45,7 @@ export async function run(config, deps = {}) {
   });
 
   try {
-    ui.title('auto720p');
+    ui.title(`auto720p v${VERSION}`);
     ui.info(`scanning ${folder} for mp4 files...`);
     const files = await scanMp4Files(folder, { readdir, exclude: config.exclude ?? [] });
     ui.info(`found ${files.length} mp4 file(s), encoder: ${encoder}`);

@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { run } from '../src/run.js';
+import { VERSION } from '../src/version.js';
 
 function fakeUi() {
   const events = [];
@@ -416,7 +417,7 @@ test('run prints the auto720p title line first', async () => {
     unlink: async () => {},
     ui,
   });
-  assert.deepEqual(ui.events[0], ['title', 'auto720p'], 'title is the first line');
+  assert.deepEqual(ui.events[0], ['title', `auto720p v${VERSION}`], 'title is the first line');
 });
 
 test('run prints a keep notice before processing when --keep is set', async () => {
