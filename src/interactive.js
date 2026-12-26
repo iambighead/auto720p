@@ -4,14 +4,21 @@ import path from 'node:path';
 const DEFAULT_PAGE_SIZE = 10;
 
 /**
- * Interactive selection over the queued videos.
+ * Interactive cursor-based selection over the queued videos.
  *
- * Shows a paginated list; the user toggles individual videos (by number),
- * jumps pages (n/p), selects all/none, then confirms (y) or quits (q).
- * All items start selected.
+ * Keys:
+ *   Up / Down    move the cursor; it wraps around the whole list
+ *   Left / Right jump to the previous / next page
+ *   Space        toggle the video under the cursor
+ *   a            select all
+ *   n            select none
+ *   Enter        confirm and start processing
+ *   q / Ctrl+C   quit without processing
  *
- * Resolves with the subset of `jobs` the user kept, or null if they quit.
- * `input`/`output`/`pageSize` are injectable for tests.
+ * Resolves with the kept subset of `jobs`, or null on quit.
+ * `input`/`output`/`pageSize` are injectable for tests. On a TTY the input is
+ * read as raw keypresses; otherwise (tests / piped input) whole lines are
+ * decoded into the same key events.
  */
 export function selectFromQueue(jobs, {
   input = process.stdin,
@@ -19,79 +26,148 @@ export function selectFromQueue(jobs, {
   pageSize = DEFAULT_PAGE_SIZE,
 } = {}) {
   return new Promise((resolve) => {
-    const selected = new Set(jobs.map((_, i) => i));
+    const total = jobs.length;
+    const selected = new Set(); // nothing selected until the user opts in
+    let cursor = 0;
     let page = 0;
     let settled = false;
-    const totalPages = Math.max(1, Math.ceil(jobs.length / pageSize));
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
     const rl = readline.createInterface({ input, output });
 
     const finish = (value) => {
       if (settled) return;
       settled = true;
+      if (input.isTTY && typeof input.setRawMode === 'function' && input.isRaw) {
+        input.setRawMode(false);
+      }
       rl.close();
       resolve(value);
     };
 
+    const clampPage = () => {
+      page = Math.max(0, Math.min(totalPages - 1, page));
+    };
+
     function render() {
       const start = page * pageSize;
-      const end = Math.min(start + pageSize, jobs.length);
+      const end = Math.min(start + pageSize, total);
       const lines = [];
-      lines.push(`Queued videos — ${selected.size}/${jobs.length} selected  (page ${page + 1}/${totalPages})`);
+      lines.push(`Queued videos — ${selected.size}/${total} selected  (page ${page + 1}/${totalPages})`);
       lines.push('');
       for (let i = start; i < end; i += 1) {
         const job = jobs[i];
         const mark = selected.has(i) ? '[x]' : '[ ]';
+        const pointer = i === cursor ? '>' : ' ';
         const height = job.analysis?.video?.height ?? '?';
-        lines.push(`  ${mark} ${String(i + 1).padStart(3)}. ${path.basename(job.file)} (${height}p)`);
+        lines.push(` ${pointer} ${mark} ${String(i + 1).padStart(3)}. ${path.basename(job.file)} (${height}p)`);
       }
       lines.push('');
-      lines.push('  <n> toggle   n/p page   all/none   y process   q quit');
-      // Clear the screen and redraw so toggling/paging feels in-place.
+      lines.push('  up/down move  space toggle  left/right page  a all  n none  Enter process  q quit');
+      // Clear the screen and redraw so moving/toggling feels in-place.
       output.write('\x1b[2J\x1b[H');
       output.write(`${lines.join('\n')}\n`);
-      rl.setPrompt('> ');
-      rl.prompt();
     }
 
-    rl.on('line', (raw) => {
-      const inputLine = raw.trim().toLowerCase();
-
-      if (inputLine === 'q' || inputLine === 'quit') return finish(null);
-      if (inputLine === 'y' || inputLine === 'yes') {
-        return finish(jobs.filter((_, i) => selected.has(i)));
-      }
-      if (inputLine === 'n') {
-        page = Math.min(totalPages - 1, page + 1);
+    function handleKey(str, key) {
+      const name = key?.name;
+      if (name === 'up') {
+        cursor = (cursor - 1 + total) % total;
+        page = Math.floor(cursor / pageSize);
         return render();
       }
-      if (inputLine === 'p') {
-        page = Math.max(0, page - 1);
+      if (name === 'down') {
+        cursor = (cursor + 1) % total;
+        page = Math.floor(cursor / pageSize);
         return render();
       }
-      if (inputLine === 'all') {
-        jobs.forEach((_, i) => selected.add(i));
+      if (name === 'left') {
+        page -= 1;
+        clampPage();
+        cursor = page * pageSize;
         return render();
       }
-      if (inputLine === 'none') {
+      if (name === 'right') {
+        page += 1;
+        clampPage();
+        cursor = page * pageSize;
+        return render();
+      }
+      if (name === 'space' || str === ' ') {
+        if (selected.has(cursor)) selected.delete(cursor);
+        else selected.add(cursor);
+        return render();
+      }
+      if (str === 'a') {
+        for (let i = 0; i < total; i += 1) selected.add(i);
+        return render();
+      }
+      if (str === 'n') {
         selected.clear();
         return render();
       }
-      if (/^\d+$/.test(inputLine)) {
-        const idx = Number.parseInt(inputLine, 10) - 1;
-        if (idx >= 0 && idx < jobs.length) {
-          if (selected.has(idx)) selected.delete(idx);
-          else selected.add(idx);
-        }
-        return render();
+      if (str === 'q' || (name === 'c' && key.ctrl)) {
+        return finish(null);
       }
-      // Unrecognized input: ignore and redraw.
-      render();
-    });
+      if (name === 'return' || name === 'enter') {
+        return finish(jobs.filter((_, i) => selected.has(i)));
+      }
+      // Any other key is ignored.
+    }
+
+    if (input.isTTY) {
+      readline.emitKeypressEvents(input, rl);
+      if (typeof input.setRawMode === 'function') input.setRawMode(true);
+      input.on('keypress', handleKey);
+    } else {
+      // Non-TTY: decode each line into key events so tests can drive the UI.
+      rl.on('line', (line) => {
+        for (const key of decodeLine(line)) handleKey(key.str, key.key);
+      });
+    }
 
     // EOF (piped/closed input) is treated as a quit so we never hang.
     rl.on('close', () => finish(null));
 
     render();
   });
+}
+
+const ARROWS = {
+  '\x1b[A': { name: 'up' },
+  '\x1b[B': { name: 'down' },
+  '\x1b[C': { name: 'right' },
+  '\x1b[D': { name: 'left' },
+};
+
+/**
+ * Split a non-TTY input line into { str, key } events, recognising arrow-key
+ * escape sequences, space, and letters. readline has already stripped the line
+ * terminator, so an empty line means the Enter key. Used only when stdin is
+ * not a TTY.
+ */
+function decodeLine(line) {
+  if (line === '') return [{ str: '\r', key: { name: 'return' } }];
+  const events = [];
+  let i = 0;
+  while (i < line.length) {
+    const arrow = ARROWS[line.slice(i, i + 3)];
+    if (arrow) {
+      events.push({ str: line.slice(i, i + 3), key: arrow });
+      i += 3;
+      continue;
+    }
+    const ch = line[i];
+    i += 1;
+    if (ch === '\r' || ch === '\n') {
+      // Line terminators are handled by readline's splitting; skip them.
+      continue;
+    }
+    if (ch === ' ') {
+      events.push({ str: ' ', key: { name: 'space' } });
+    } else {
+      events.push({ str: ch, key: { name: ch } });
+    }
+  }
+  return events;
 }
