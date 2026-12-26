@@ -107,18 +107,23 @@ $ node src/index.js --folder ~/Videos
 auto720p v0.0.1
 i scanning /home/you/Videos for mp4 files...
 i found 3 mp4 file(s), encoder: hevc_nvenc
-· clip-a.mp4 1080p -> queue
-· clip-b.mp4 480p
+√ clip-a.mp4 1080p / 129.5KB
+. clip-b.mp4 480p / 21.8KB
+. clip-c.mp4 720p / 31.6KB
 i clip-a.mp4: NVENC failed, retrying with libx265
-clip-a.mp4 [██████████████████████████████] 100.0%
-✓ clip-a.mp4 clip-a.mp4.265.mp4
-– clip-b.mp4 480p
+1 / 1 - clip-a.mp4 [██████████████████████████████] 100.0%
+1 - √ clip-a.mp4 (129.5KB -> 41.6KB)
 
 Summary
   converted: 1
-  skipped  : 1
+  skipped  : 2
   failed    : 0
 ```
+
+Each finished file leaves a result line behind: a right-aligned queue number
+(padded to the width of the total), a green `√` on success or a red `x` on
+failure, the filename, and the original → new size. The next progress bar
+starts on the line below.
 
 ## Build the single executable (SEA)
 

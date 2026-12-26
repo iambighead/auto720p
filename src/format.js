@@ -33,3 +33,16 @@ export function parseSize(input) {
   if (!Number.isFinite(value) || value < 0) return null;
   return value * SIZE_UNITS[match[2].toUpperCase()];
 }
+
+/**
+ * Build the "(old -> new)" size detail for a result line. Returns
+ * "(old -> new)" when both sizes are known, "(old)" when only the original is
+ * known (e.g. a failed conversion), or "" when neither is known.
+ */
+export function formatSizeDetail(oldBytes, newBytes) {
+  const oldStr = formatBytes(oldBytes);
+  const newStr = formatBytes(newBytes);
+  if (oldStr && newStr) return `(${oldStr} -> ${newStr})`;
+  if (oldStr) return `(${oldStr})`;
+  return '';
+}

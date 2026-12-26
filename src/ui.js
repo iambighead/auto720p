@@ -122,6 +122,23 @@ export function createUi({
       writeLine(`${marker} ${fitLabel(label, reserved)}${suffix}`);
     },
 
+    /**
+     * Per-file result line printed as each job finishes, e.g.
+     *   "1 - √ aaaa.mp4 (10GB -> 2.5GB)"  on success,
+     *   "2 - x bbb.mp4 (5GB)"             on failure.
+     * `num` is right-aligned (space-padded) to the width of `total` so the
+     * column lines up regardless of how many jobs there are.
+     */
+    result(num, total, ok, label, detail = '') {
+      const width = String(total).length;
+      const padded = String(num).padStart(width);
+      const marker = ok ? c('green', '√') : c('red', 'x');
+      const suffix = detail ? ` ${c('dim', detail)}` : '';
+      // padded num + " - " + marker + space, plus the " detail" suffix.
+      const reserved = width + 5 + (detail ? 1 + detail.length : 0);
+      writeLine(`${padded} - ${marker} ${fitLabel(label, reserved)}${suffix}`);
+    },
+
     startSpinner(text) {
       this.stopSpinner();
       spinnerText = text;

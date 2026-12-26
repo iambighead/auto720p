@@ -178,3 +178,35 @@ test('progress redraws at the new width when the terminal is resized', () => {
   stream.emit('resize');
   assert.equal(lastDrawn().length, 40, 'redrawn to fit the new 40-column width');
 });
+
+test('result right-aligns the queue number to the total width', () => {
+  const stream = fakeStream();
+  const ui = createUi({ stream, isTTY: false, colorEnabled: false });
+  // total=123 -> 3-digit width: single digit gets 2 spaces, 2 digits get 1.
+  ui.result(1, 123, true, 'a.mp4', '');
+  ui.result(12, 123, true, 'b.mp4', '');
+  ui.result(123, 123, true, 'c.mp4', '');
+  const lines = stripAnsi(stream.written.join('')).split('\n');
+  assert.ok(lines[0].startsWith('  1 - '), `expected "  1 - ", got "${lines[0]}"`);
+  assert.ok(lines[1].startsWith(' 12 - '), `expected " 12 - ", got "${lines[1]}"`);
+  assert.ok(lines[2].startsWith('123 - '), `expected "123 - ", got "${lines[2]}"`);
+});
+
+test('result uses a green check on success and a red x on failure', () => {
+  const stream = fakeStream();
+  const ui = createUi({ stream, isTTY: true, colorEnabled: true });
+  ui.result(1, 2, true, 'a.mp4', '');
+  ui.result(2, 2, false, 'b.mp4', '');
+  const out = stream.written.join('');
+  assert.ok(out.includes('\x1b[32m√\x1b[0m'), 'green check on success');
+  assert.ok(out.includes('\x1b[31mx\x1b[0m'), 'red x on failure');
+});
+
+test('result includes the filename and the size detail', () => {
+  const stream = fakeStream();
+  const ui = createUi({ stream, isTTY: false, colorEnabled: false });
+  ui.result(1, 1, true, 'a.mp4', '(10GB -> 2.5GB)');
+  const line = stripAnsi(stream.written.join('')).split('\n')[0];
+  assert.ok(line.includes('a.mp4'), 'filename present');
+  assert.ok(line.includes('(10GB -> 2.5GB)'), 'size detail present');
+});

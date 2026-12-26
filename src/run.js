@@ -7,7 +7,7 @@ import { convertTo720p, outputPathFor } from './converter.js';
 import { verifyOutput } from './verifier.js';
 import { createEtaTracker, formatEta } from './eta.js';
 import { selectFromQueue } from './interactive.js';
-import { formatBytes } from './format.js';
+import { formatBytes, formatSizeDetail } from './format.js';
 import { registerSignalCleanup } from './signals.js';
 import { VERSION } from './version.js';
 
@@ -180,23 +180,30 @@ export async function run(config, deps = {}) {
         }
 
         if (!config.keep) await unlink(file);
+
+        // Success: keep the line, showing original -> new size.
+        let newSize = null;
+        try { newSize = (await stat(output)).size; } catch { /* output gone */ }
+        ui.result(jobNum, totalJobs, true, name, formatSizeDetail(analysis.sizeBytes, newSize));
         return { output };
+      } catch (err) {
+        // Failure: keep the line, showing the original size only.
+        ui.result(jobNum, totalJobs, false, name, formatSizeDetail(analysis.sizeBytes, null));
+        throw err;
       } finally {
         currentOutput = null;
         currentChild = null;
       }
     });
 
-    // Phase 3: summary.
+    // Phase 3: summary. Result lines were already printed as each job finished.
     let converted = 0;
     const failures = [];
     for (const result of queue.results) {
       if (result.status === 'done') {
         converted += 1;
-        ui.status(path.basename(result.job.file), 'done', path.basename(result.value.output));
       } else {
         failures.push({ file: result.job.file, error: result.error.message });
-        ui.status(path.basename(result.job.file), 'failed', result.error.message);
       }
     }
 

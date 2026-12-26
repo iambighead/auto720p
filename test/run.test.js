@@ -11,6 +11,7 @@ function fakeUi() {
     events,
     title: (t) => events.push(['title', t]),
     info: (t) => events.push(['info', t]),
+    result: (num, total, ok, label, detail) => events.push(['result', num, total, ok, label, detail]),
     startSpinner: (t) => events.push(['spin-start', t]),
     updateSpinner: (t) => events.push(['spin-update', t]),
     stopSpinner: () => events.push(['spin-stop']),
@@ -475,4 +476,38 @@ test('run does not print a --size note without --size', async () => {
   });
   const note = ui.events.find((e) => e[0] === 'info' && e[1].includes('are ignored'));
   assert.equal(note, undefined);
+});
+
+test('run prints a result line per file with queue number, marker, and sizes', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'a.mp4': 1080, 'b.mp4': 1080 } });
+  await run(config, {
+    readdir: fakeReaddir(['/v/a.mp4', '/v/b.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  const results = ui.events.filter((e) => e[0] === 'result');
+  assert.equal(results.length, 2, 'one result line per file');
+  // event shape: ['result', num, total, ok, label, detail]
+  // probe reports 2GB; statFactory reports 500B for the .265.mp4 output.
+  assert.deepEqual(results[0].slice(1), [1, 2, true, 'a.mp4', '(2GB -> 500B)']);
+  assert.deepEqual(results[1].slice(1), [2, 2, true, 'b.mp4', '(2GB -> 500B)']);
+});
+
+test('run prints a failed result line with the original size only', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'a.mp4': 1080 }, convertOk: false });
+  const result = await run(config, {
+    readdir: fakeReaddir(['/v/a.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  assert.equal(result.failed, 1);
+  const results = ui.events.filter((e) => e[0] === 'result');
+  assert.equal(results.length, 1);
+  assert.deepEqual(results[0].slice(1), [1, 1, false, 'a.mp4', '(2GB)']);
 });

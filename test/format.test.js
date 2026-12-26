@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatBytes, parseSize } from '../src/format.js';
+import { formatBytes, parseSize, formatSizeDetail } from '../src/format.js';
 
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
@@ -55,4 +55,18 @@ test('parseSize returns null for invalid input', () => {
   assert.equal(parseSize(null), null);
   assert.equal(parseSize(undefined), null);
   assert.equal(parseSize(-1), null);
+});
+
+test('formatSizeDetail shows old -> new when both sizes are known', () => {
+  assert.equal(formatSizeDetail(10 * GB, 2.5 * GB), '(10GB -> 2.5GB)');
+});
+
+test('formatSizeDetail shows only the old size when the new size is missing', () => {
+  assert.equal(formatSizeDetail(5 * GB, null), '(5GB)');
+  assert.equal(formatSizeDetail(5 * GB, undefined), '(5GB)');
+});
+
+test('formatSizeDetail returns empty when the old size is unknown', () => {
+  assert.equal(formatSizeDetail(null, null), '');
+  assert.equal(formatSizeDetail(null, 5 * GB), '');
 });
