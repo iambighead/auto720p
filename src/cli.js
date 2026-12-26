@@ -12,7 +12,7 @@ export class CliError extends Error {
 export const USAGE = `auto720p — re-encode MP4 videos above 720p to H.265
 
 Usage:
-  auto720p --folder <path> [--ffmpeg <path>] [--ffprobe <path>] [--exclude <dir>]
+  auto720p --folder <path> [--ffmpeg <path>] [--ffprobe <path>] [--exclude <dir>] [-i]
 
 Parameters:
   -f, --folder    Root folder to scan recursively for .mp4 files (required)
@@ -20,6 +20,8 @@ Parameters:
       --ffprobe   Path to ffprobe binary (default: ffprobe from PATH)
       --exclude   Directory to skip while scanning; repeatable. Absolute or
                   relative to the current folder.
+  -i, --interactive
+                  After scanning, pick which queued videos to process
   -h, --help      Show this help
 
 Environment variables (used when the matching parameter is omitted):
@@ -40,6 +42,7 @@ export function parseCliArgs(argv, env = {}, cwd = process.cwd()) {
         ffmpeg: { type: 'string' },
         ffprobe: { type: 'string' },
         exclude: { type: 'string', multiple: true },
+        interactive: { type: 'boolean', short: 'i' },
         help: { type: 'boolean', short: 'h' },
       },
       allowPositionals: false,
@@ -61,6 +64,7 @@ export function parseCliArgs(argv, env = {}, cwd = process.cwd()) {
     ffmpeg: values.ffmpeg ?? env.AUTO720P_FFMPEG ?? 'ffmpeg',
     ffprobe: values.ffprobe ?? env.AUTO720P_FFPROBE ?? 'ffprobe',
     exclude: (values.exclude ?? []).map((dir) => path.resolve(cwd, dir)),
+    interactive: Boolean(values.interactive),
   };
 }
 

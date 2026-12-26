@@ -6,6 +6,7 @@ import { createQueue } from './queue.js';
 import { convertTo720p, outputPathFor } from './converter.js';
 import { verifyOutput } from './verifier.js';
 import { createEtaTracker, formatEta } from './eta.js';
+import { selectFromQueue } from './interactive.js';
 
 const HEIGHT_THRESHOLD = 720;
 
@@ -27,15 +28,16 @@ export async function run(config, deps = {}) {
   // Assume an NVIDIA GPU is available: build with hevc_nvenc by default.
   // If that command fails (e.g. no GPU), fall back to CPU (libx265) per file.
   const encoder = deps.encoder ?? 'hevc_nvenc';
+  const selectFn = deps.selectFromQueue ?? selectFromQueue;
 
   ui.info(`scanning ${folder} for mp4 files...`);
   const files = await scanMp4Files(folder, { readdir, exclude: config.exclude ?? [] });
   ui.info(`found ${files.length} mp4 file(s), encoder: ${encoder}`);
 
-  const queue = createQueue();
+  const queuedJobs = [];
   let skipped = 0;
 
-  // Phase 1: probe every file, enqueue those above 720p.
+  // Phase 1: probe every file, collect those above 720p.
   for (const file of files) {
     const name = path.basename(file);
     ui.startSpinner(`probing ${name}`);
@@ -56,10 +58,23 @@ export async function run(config, deps = {}) {
     }
 
     ui.status(name, 'queued', `${analysis.video.height}p`);
-    queue.add({ file, analysis });
+    queuedJobs.push({ file, analysis });
   }
 
-  // Phase 2: process the queue one at a time.
+  // Optional interactive selection: the user toggles which videos to process.
+  let jobsToProcess = queuedJobs;
+  if (config.interactive) {
+    const selected = await selectFn(queuedJobs, deps);
+    if (selected === null) {
+      ui.summary({ converted: 0, skipped, failed: 0 });
+      return { converted: 0, skipped, failed: 0, failures: [] };
+    }
+    jobsToProcess = selected;
+  }
+
+  // Phase 2: process the selected jobs one at a time.
+  const queue = createQueue();
+  for (const job of jobsToProcess) queue.add(job);
   const totalJobs = queue.size;
   let jobNum = 0;
   await queue.process(async ({ file, analysis }) => {

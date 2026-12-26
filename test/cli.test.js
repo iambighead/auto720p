@@ -75,11 +75,18 @@ test('parseCliArgs defaults exclude to an empty array', () => {
   assert.deepEqual(cfg.exclude, []);
 });
 
+test('parseCliArgs parses -i / --interactive', () => {
+  assert.equal(parseCliArgs(['--folder', '/v', '-i'], {}).interactive, true);
+  assert.equal(parseCliArgs(['--folder', '/v', '--interactive'], {}).interactive, true);
+  assert.equal(parseCliArgs(['--folder', '/v'], {}).interactive, false);
+});
+
 test('USAGE mentions all parameters', () => {
   assert.match(USAGE, /--folder/);
   assert.match(USAGE, /--ffmpeg/);
   assert.match(USAGE, /--ffprobe/);
   assert.match(USAGE, /--exclude/);
+  assert.match(USAGE, /--interactive/);
 });
 
 test('validateFolder accepts a directory', async () => {

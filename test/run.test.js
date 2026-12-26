@@ -245,3 +245,36 @@ test('run reports probe failure and continues with other files', async () => {
   assert.ok(badStatus, 'expected a status line for bad.mp4');
   assert.equal(badStatus[2], 'failed');
 });
+
+test('run interactive processes only the user-selected subset', async () => {
+  const ui = fakeUi();
+  const unlinked = [];
+  const spawn = createRunSpawn({ heights: { 'a.mp4': 1080, 'b.mp4': 1080 } });
+  const result = await run({ ...config, interactive: true }, {
+    readdir: fakeReaddir(['/v/a.mp4', '/v/b.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async (p) => { unlinked.push(p); },
+    ui,
+    selectFromQueue: async (jobs) => jobs.filter((j) => j.file === '/v/a.mp4'),
+  });
+  assert.equal(result.converted, 1);
+  assert.deepEqual(unlinked, ['/v/a.mp4'], 'only the selected file should be processed/deleted');
+});
+
+test('run interactive quits without processing when the selection is null', async () => {
+  const ui = fakeUi();
+  const unlinked = [];
+  const spawn = createRunSpawn({ heights: { 'a.mp4': 1080 } });
+  const result = await run({ ...config, interactive: true }, {
+    readdir: fakeReaddir(['/v/a.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async (p) => { unlinked.push(p); },
+    ui,
+    selectFromQueue: async () => null,
+  });
+  assert.equal(result.converted, 0);
+  assert.equal(result.failed, 0);
+  assert.deepEqual(unlinked, [], 'nothing should be processed or deleted after quitting');
+});

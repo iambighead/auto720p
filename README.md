@@ -61,9 +61,24 @@ node src/index.js --folder /path/to/videos --ffmpeg /usr/bin/ffmpeg --ffprobe /u
 | `--ffmpeg`      | `AUTO720P_FFMPEG`  | no       | `ffmpeg`   | Path to ffmpeg binary |
 | `--ffprobe`     | `AUTO720P_FFPROBE` | no       | `ffprobe`  | Path to ffprobe binary |
 | `--exclude`     | —                 | no       | —          | Directory to skip while scanning; repeatable. Absolute or relative to the current folder |
+| `-i, --interactive` | —             | no       | —          | After scanning, pick which queued videos to process |
 | `-h, --help`    | —                 | no       | —          | Show help |
 
 CLI parameters take precedence over env vars; env vars over defaults.
+
+### Interactive mode
+
+With `-i` / `--interactive`, after scanning the tool shows the queued videos
+and lets you choose which ones to process before any encoding starts. The list
+is paginated when there are many videos. All videos start selected.
+
+| Input        | Action                          |
+|--------------|---------------------------------|
+| `<number>`   | Toggle that video on/off        |
+| `n` / `p`    | Next / previous page            |
+| `all`/`none` | Select / deselect every video   |
+| `y`          | Confirm and start processing    |
+| `q`          | Quit without processing anything |
 
 ### Exit codes
 
