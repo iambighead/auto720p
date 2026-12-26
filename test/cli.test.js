@@ -81,12 +81,19 @@ test('parseCliArgs parses -i / --interactive', () => {
   assert.equal(parseCliArgs(['--folder', '/v'], {}).interactive, false);
 });
 
+test('parseCliArgs parses -k / --keep', () => {
+  assert.equal(parseCliArgs(['--folder', '/v', '-k'], {}).keep, true);
+  assert.equal(parseCliArgs(['--folder', '/v', '--keep'], {}).keep, true);
+  assert.equal(parseCliArgs(['--folder', '/v'], {}).keep, false);
+});
+
 test('USAGE mentions all parameters', () => {
   assert.match(USAGE, /--folder/);
   assert.match(USAGE, /--ffmpeg/);
   assert.match(USAGE, /--ffprobe/);
   assert.match(USAGE, /--exclude/);
   assert.match(USAGE, /--interactive/);
+  assert.match(USAGE, /--keep/);
 });
 
 test('validateFolder accepts a directory', async () => {

@@ -118,7 +118,13 @@ export async function run(config, deps = {}) {
     ui.startSpinner(`verifying ${name}`);
     let verdict;
     try {
-      verdict = await verifyOutput(file, output, { ffmpegPath: ffmpeg, spawn, stat });
+      verdict = await verifyOutput(file, output, {
+        ffmpegPath: ffmpeg,
+        spawn,
+        stat,
+        // With --keep the original is retained, so the size check is moot.
+        requireSmaller: !config.keep,
+      });
     } finally {
       ui.stopSpinner();
     }
@@ -127,7 +133,7 @@ export async function run(config, deps = {}) {
       throw new Error(`verification failed: ${verdict.reasons.join('; ')}`);
     }
 
-    await unlink(file);
+    if (!config.keep) await unlink(file);
     return { output };
   });
 

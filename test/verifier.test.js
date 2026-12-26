@@ -49,6 +49,29 @@ test('verifyOutput not ok when output not smaller', async () => {
   assert.ok(verdict.reasons.some((r) => /not smaller/.test(r)));
 });
 
+test('verifyOutput skips the size check when requireSmaller is false', async () => {
+  const spawn = createFakeSpawn({ code: 0, stderr: '' });
+  // Output is larger, but the size check is disabled (--keep).
+  const verdict = await verifyOutput('in.mp4', 'out.mp4', {
+    spawn,
+    stat: statFactory(500, 1000),
+    requireSmaller: false,
+  });
+  assert.equal(verdict.ok, true);
+  assert.deepEqual(verdict.reasons, []);
+});
+
+test('verifyOutput still fails on decode errors when requireSmaller is false', async () => {
+  const spawn = createFakeSpawn({ code: 0, stderr: 'corrupt' });
+  const verdict = await verifyOutput('in.mp4', 'out.mp4', {
+    spawn,
+    stat: statFactory(500, 1000),
+    requireSmaller: false,
+  });
+  assert.equal(verdict.ok, false);
+  assert.ok(verdict.reasons.some((r) => /decode check reported errors/.test(r)));
+});
+
 test('verifyOutput reports both reasons when both fail', async () => {
   const spawn = createFakeSpawn({ code: 0, stderr: 'corrupt' });
   const verdict = await verifyOutput('in.mp4', 'out.mp4', {

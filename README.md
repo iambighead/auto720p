@@ -24,8 +24,9 @@ for deployment. Zero runtime dependencies.
      is already MP3), subtitles/data streams dropped, `+faststart`.
    - Output is written next to the original as `<name>.mp4.265.mp4`.
    - Verify the output: full decode with no errors **and** smaller than the
-     original.
-   - Only then delete the original. Failed files keep their original.
+     original (the size check is skipped with `--keep`).
+   - Only then delete the original. Failed files keep their original; with
+     `--keep` the original is always retained regardless of the output size.
 4. Print a summary. Exit code `1` if any file failed.
 
 Re-runs are idempotent: files already ending in `.265.mp4` are ignored.
@@ -33,7 +34,7 @@ Re-runs are idempotent: files already ending in `.265.mp4` are ignored.
 > **Safety:** the original file is only deleted after the converted file has
 > passed both integrity checks (clean full decode **and** smaller than the
 > original). If anything fails, the original is left untouched and the partial
-> output is kept for inspection.
+> output is kept for inspection. Pass `--keep` to always retain the originals.
 
 ## Requirements
 
@@ -62,6 +63,7 @@ node src/index.js --folder /path/to/videos --ffmpeg /usr/bin/ffmpeg --ffprobe /u
 | `--ffprobe`     | `AUTO720P_FFPROBE` | no       | `ffprobe`  | Path to ffprobe binary |
 | `--exclude`     | —                 | no       | —          | Directory to skip while scanning; repeatable. Absolute or relative to the current folder |
 | `-i, --interactive` | —             | no       | —          | After scanning, pick which queued videos to process |
+| `-k, --keep`    | —                 | no       | —          | Keep the original files after conversion (skips the size check; originals are always retained) |
 | `-h, --help`    | —                 | no       | —          | Show help |
 
 CLI parameters take precedence over env vars; env vars over defaults.

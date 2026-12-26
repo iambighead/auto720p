@@ -195,6 +195,44 @@ test('run keeps original when verification fails', async () => {
   assert.match(result.failures[0].error, /verification failed/);
 });
 
+test('run --keep retains the original even when the output is smaller', async () => {
+  const ui = fakeUi();
+  const unlinked = [];
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 } });
+
+  const result = await run({ ...config, keep: true }, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(), // output 500 < input 1000
+    unlink: async (p) => { unlinked.push(p); },
+    ui,
+  });
+
+  assert.equal(result.converted, 1);
+  assert.equal(result.failed, 0);
+  assert.deepEqual(unlinked, [], 'original must be kept with --keep');
+});
+
+test('run --keep succeeds even when the output is larger', async () => {
+  const ui = fakeUi();
+  const unlinked = [];
+  // Output larger than the input; the size check is skipped under --keep.
+  const biggerStat = async (p) => ({ size: p.endsWith('.265.mp4') ? 2000 : 1000 });
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 } });
+
+  const result = await run({ ...config, keep: true }, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: biggerStat,
+    unlink: async (p) => { unlinked.push(p); },
+    ui,
+  });
+
+  assert.equal(result.converted, 1);
+  assert.equal(result.failed, 0);
+  assert.deepEqual(unlinked, [], 'original must be kept with --keep');
+});
+
 test('run copies audio when source is already mp3', async () => {
   const ui = fakeUi();
   const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 }, audioCodec: 'mp3' });

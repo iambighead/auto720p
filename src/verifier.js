@@ -4,26 +4,31 @@ import fs from 'node:fs/promises';
 /**
  * Verify a converted output file:
  *  1. integrity/playability — full decode with ffmpeg, no errors allowed
- *  2. size — output must be smaller than the original
+ *  2. size — output must be smaller than the original. Skipped when
+ *     requireSmaller is false (e.g. --keep, where originals are retained
+ *     regardless of the output size).
  * Returns { ok, reasons }. spawn and stat are injectable for tests.
  */
 export async function verifyOutput(input, output, {
   ffmpegPath = 'ffmpeg',
   spawn: spawnFn = spawn,
   stat = fs.stat,
+  requireSmaller = true,
 } = {}) {
   const reasons = [];
 
   const decode = await runDecodeCheck(spawnFn, ffmpegPath, output);
   if (decode !== null) reasons.push(decode);
 
-  try {
-    const [inStat, outStat] = await Promise.all([stat(input), stat(output)]);
-    if (outStat.size >= inStat.size) {
-      reasons.push(`output is not smaller than original (${outStat.size} >= ${inStat.size} bytes)`);
+  if (requireSmaller) {
+    try {
+      const [inStat, outStat] = await Promise.all([stat(input), stat(output)]);
+      if (outStat.size >= inStat.size) {
+        reasons.push(`output is not smaller than original (${outStat.size} >= ${inStat.size} bytes)`);
+      }
+    } catch (err) {
+      reasons.push(`cannot stat files: ${err.message}`);
     }
-  } catch (err) {
-    reasons.push(`cannot stat files: ${err.message}`);
   }
 
   return { ok: reasons.length === 0, reasons };
