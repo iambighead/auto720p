@@ -8,6 +8,7 @@ function fakeUi() {
   const events = [];
   return {
     events,
+    title: (t) => events.push(['title', t]),
     info: (t) => events.push(['info', t]),
     startSpinner: (t) => events.push(['spin-start', t]),
     updateSpinner: (t) => events.push(['spin-update', t]),
@@ -403,4 +404,74 @@ test('run --size filters small files out of the interactive selection', async ()
 
   assert.deepEqual(offered, ['/v/big.mp4'], 'only the file at or above --size is offered');
   assert.equal(result.converted, 1);
+});
+
+test('run prints the auto720p title line first', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'a.mp4': 480 } });
+  await run(config, {
+    readdir: fakeReaddir(['/v/a.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  assert.deepEqual(ui.events[0], ['title', 'auto720p'], 'title is the first line');
+});
+
+test('run prints a keep notice before processing when --keep is set', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'a.mp4': 1080 } });
+  await run({ ...config, keep: true }, {
+    readdir: fakeReaddir(['/v/a.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  const notice = ui.events.find((e) => e[0] === 'info' && e[1].includes('original files will be kept'));
+  assert.ok(notice, 'expected a keep notice');
+});
+
+test('run does not print a keep notice without --keep', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'a.mp4': 1080 } });
+  await run(config, {
+    readdir: fakeReaddir(['/v/a.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  const notice = ui.events.find((e) => e[0] === 'info' && e[1].includes('original files will be kept'));
+  assert.equal(notice, undefined);
+});
+
+test('run mentions the --size threshold in the scanning output', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'a.mp4': 480 } });
+  await run({ ...config, minSize: 2 * 1024 ** 3 }, {
+    readdir: fakeReaddir(['/v/a.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  const note = ui.events.find((e) => e[0] === 'info' && e[1].includes('are ignored'));
+  assert.ok(note, 'expected a --size note');
+  assert.match(note[1], /2GB/, 'the threshold is shown');
+});
+
+test('run does not print a --size note without --size', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'a.mp4': 480 } });
+  await run(config, {
+    readdir: fakeReaddir(['/v/a.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  const note = ui.events.find((e) => e[0] === 'info' && e[1].includes('are ignored'));
+  assert.equal(note, undefined);
 });

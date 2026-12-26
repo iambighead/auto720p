@@ -100,6 +100,11 @@ export function createUi({
       writeLine(`${c('cyan', 'i')} ${text}`);
     },
 
+    /** Standalone title line (no "i" prefix), e.g. the program name. */
+    title(text) {
+      writeLine(c('bold', text));
+    },
+
     /** Per-file result line. state: done | failed | skipped | queued | plain */
     status(label, state, detail = '') {
       const map = {

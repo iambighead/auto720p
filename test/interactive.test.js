@@ -147,3 +147,15 @@ test('renders the file size after the resolution', async () => {
   // 2147483648 bytes == 2GB
   assert.ok(all.includes('1080p / 2GB'), `expected "1080p / 2GB" in line`);
 });
+
+test('renders the auto720p title above the status line', async () => {
+  const jobs = makeJobs(1);
+  const output = fakeOutput();
+  await selectFromQueue(jobs, { input: fakeInput(['q']), output });
+  const all = output.writes.join('');
+  assert.ok(all.includes('auto720p'), 'title rendered');
+  assert.ok(
+    all.indexOf('auto720p') < all.indexOf('Queued videos'),
+    'title appears above the "Queued videos" status line',
+  );
+});

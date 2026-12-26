@@ -44,9 +44,13 @@ export async function run(config, deps = {}) {
   });
 
   try {
+    ui.title('auto720p');
     ui.info(`scanning ${folder} for mp4 files...`);
     const files = await scanMp4Files(folder, { readdir, exclude: config.exclude ?? [] });
     ui.info(`found ${files.length} mp4 file(s), encoder: ${encoder}`);
+    if (config.minSize) {
+      ui.info(`files below ${formatBytes(config.minSize)} are ignored (--size)`);
+    }
 
     const queuedJobs = [];
     let skipped = 0;
@@ -104,6 +108,9 @@ export async function run(config, deps = {}) {
     }
 
     // Phase 2: process the selected jobs one at a time.
+    if (config.keep) {
+      ui.info('original files will be kept after conversion (--keep)');
+    }
     const queue = createQueue();
     for (const job of jobsToProcess) queue.add(job);
     const totalJobs = queue.size;

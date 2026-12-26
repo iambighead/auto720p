@@ -103,6 +103,7 @@ cursor to opt items out.
 
 ```console
 $ node src/index.js --folder ~/Videos
+auto720p
 i scanning /home/you/Videos for mp4 files...
 i found 3 mp4 file(s), encoder: hevc_nvenc
 · clip-a.mp4 1080p -> queue

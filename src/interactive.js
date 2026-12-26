@@ -37,6 +37,7 @@ export function selectFromQueue(jobs, {
     // Match ui.js: colour only on a TTY and when NO_COLOR is unset.
     const colorOn = Boolean(output.isTTY) && !process.env.NO_COLOR;
     const green = (text) => (colorOn ? `\x1b[32m${text}\x1b[0m` : text);
+    const bold = (text) => (colorOn ? `\x1b[1m${text}\x1b[0m` : text);
 
     const rl = readline.createInterface({ input, output });
 
@@ -58,6 +59,7 @@ export function selectFromQueue(jobs, {
       const start = page * pageSize;
       const end = Math.min(start + pageSize, total);
       const lines = [];
+      lines.push(bold('auto720p'));
       lines.push(`Queued videos — ${selected.size}/${total} selected  (page ${page + 1}/${totalPages})`);
       lines.push('');
       for (let i = start; i < end; i += 1) {
