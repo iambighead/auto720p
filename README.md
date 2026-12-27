@@ -115,7 +115,7 @@ cursor to opt items out.
 $ node src/index.js --folder ~/Videos
 auto720p v0.0.1
 i scanning /home/you/Videos for video files...
-i found 3 video file(s), encoder: hevc_nvenc
+i found 3 video file(s), probing ...
 √ clip-a.mp4 1080p / 129.5KB
 . clip-b.mp4 480p / 21.8KB
 . clip-c.mp4 720p / 31.6KB

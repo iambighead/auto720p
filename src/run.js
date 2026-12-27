@@ -65,15 +65,25 @@ export async function run(config, deps = {}) {
 
   try {
     ui.title(`auto720p v${VERSION}`);
+    // Announce every active switch up front, before scanning starts.
     if (config.fullHd) {
       ui.info(`selecting > ${heightThreshold}p video and transcode to ${heightThreshold}p (--fullhd)`);
     }
-    ui.info(`scanning ${folder} for video files...`);
-    const files = await scanMp4Files(folder, { readdir, exclude: config.exclude ?? [] });
-    ui.info(`found ${files.length} video file(s), encoder: ${encoder}`);
+    if (config.keep) {
+      ui.info('original files will be kept after conversion (--keep)');
+    }
+    if (config.debug) {
+      ui.info('debug mode: printing ffmpeg commands and failure reasons (--debug)');
+    }
     if (config.minSize) {
       ui.info(`files below ${formatBytes(config.minSize)} are ignored (--size)`);
     }
+    if (config.interactive) {
+      ui.info('interactive mode: choose which videos to process after scanning (--interactive)');
+    }
+    ui.info(`scanning ${folder} for video files...`);
+    const files = await scanMp4Files(folder, { readdir, exclude: config.exclude ?? [] });
+    ui.info(`found ${files.length} video file(s), probing ...`);
 
     const queuedJobs = [];
     let skipped = 0;
@@ -148,9 +158,6 @@ export async function run(config, deps = {}) {
           ? `free VRAM: ${freeVramMib} MiB`
           : 'free VRAM: unknown (nvidia-smi unavailable), using default lookahead');
       }
-    }
-    if (config.keep) {
-      ui.info('original files will be kept after conversion (--keep)');
     }
     const queue = createQueue();
     for (const job of jobsToProcess) queue.add(job);

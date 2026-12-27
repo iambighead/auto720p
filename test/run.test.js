@@ -574,6 +574,107 @@ test('run does not print a --size note without --size', async () => {
   assert.equal(note, undefined);
 });
 
+test('run reports the found count with a probing hint, not the encoder', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'a.mp4': 480 } });
+  await run(config, {
+    readdir: fakeReaddir(['/v/a.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  const found = ui.events.find((e) => e[0] === 'info' && e[1].startsWith('found '));
+  assert.ok(found, 'expected a found line');
+  assert.match(found[1], /probing \.\.\.$/, 'the found line ends with the probing hint');
+  assert.ok(!found[1].includes('encoder:'), 'the found line no longer mentions the encoder');
+});
+
+test('run lists every active switch notice before scanning starts', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'uhd.mp4': 2160 } });
+  await run({ ...config, fullHd: true, keep: true, debug: true, minSize: 500, interactive: true }, {
+    readdir: fakeReaddir(['/v/uhd.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+    selectFromQueue: async (jobs) => jobs,
+  });
+  const infoTexts = ui.events.filter((e) => e[0] === 'info').map((e) => e[1]);
+  const scanIdx = infoTexts.findIndex((t) => t.startsWith('scanning '));
+  assert.ok(scanIdx >= 0, 'expected a scanning line');
+  const notices = [
+    'selecting > 1080p',
+    'original files will be kept',
+    'debug mode:',
+    'are ignored',
+    'interactive mode:',
+  ];
+  for (const needle of notices) {
+    const idx = infoTexts.findIndex((t) => t.includes(needle));
+    assert.ok(idx >= 0, `expected a notice containing "${needle}"`);
+    assert.ok(idx < scanIdx, `the "${needle}" notice must come before scanning`);
+  }
+});
+
+test('run prints a debug notice only with --debug', async () => {
+  const withDebug = fakeUi();
+  await run({ ...config, debug: true }, {
+    readdir: fakeReaddir(['/v/a.mp4']),
+    spawn: createRunSpawn({ heights: { 'a.mp4': 480 } }),
+    stat: statFactory(),
+    unlink: async () => {},
+    ui: withDebug,
+  });
+  assert.ok(
+    withDebug.events.some((e) => e[0] === 'info' && e[1].includes('debug mode:')),
+    'expected a debug notice with --debug',
+  );
+
+  const without = fakeUi();
+  await run(config, {
+    readdir: fakeReaddir(['/v/a.mp4']),
+    spawn: createRunSpawn({ heights: { 'a.mp4': 480 } }),
+    stat: statFactory(),
+    unlink: async () => {},
+    ui: without,
+  });
+  assert.ok(
+    !without.events.some((e) => e[0] === 'info' && e[1].includes('debug mode:')),
+    'no debug notice without --debug',
+  );
+});
+
+test('run prints an interactive notice only with --interactive', async () => {
+  const withInteractive = fakeUi();
+  await run({ ...config, interactive: true }, {
+    readdir: fakeReaddir(['/v/a.mp4']),
+    spawn: createRunSpawn({ heights: { 'a.mp4': 480 } }),
+    stat: statFactory(),
+    unlink: async () => {},
+    ui: withInteractive,
+    selectFromQueue: async (jobs) => jobs,
+  });
+  assert.ok(
+    withInteractive.events.some((e) => e[0] === 'info' && e[1].includes('interactive mode:')),
+    'expected an interactive notice with --interactive',
+  );
+
+  const without = fakeUi();
+  await run(config, {
+    readdir: fakeReaddir(['/v/a.mp4']),
+    spawn: createRunSpawn({ heights: { 'a.mp4': 480 } }),
+    stat: statFactory(),
+    unlink: async () => {},
+    ui: without,
+  });
+  assert.ok(
+    !without.events.some((e) => e[0] === 'info' && e[1].includes('interactive mode:')),
+    'no interactive notice without --interactive',
+  );
+});
+
 test('run prints a result line per file with queue number, marker, and sizes', async () => {
   const ui = fakeUi();
   const spawn = createRunSpawn({ heights: { 'a.mp4': 1080, 'b.mp4': 1080 } });
