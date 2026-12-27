@@ -158,4 +158,8 @@ test('renders the auto720p title above the status line', async () => {
     all.indexOf('auto720p') < all.indexOf('Queued videos'),
     'title appears above the "Queued videos" status line',
   );
+  assert.ok(
+    all.includes('\n\nQueued videos'),
+    'a blank line separates the title from the status line',
+  );
 });

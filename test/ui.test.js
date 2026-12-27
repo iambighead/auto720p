@@ -37,6 +37,14 @@ test('colors enabled on TTY', () => {
   assert.ok(stream.written.join('').includes('\x1b[36m'));
 });
 
+test('title is followed by a blank line', () => {
+  const stream = fakeStream();
+  stream.isTTY = false;
+  const ui = createUi({ stream, isTTY: false, colorEnabled: false });
+  ui.title('auto720p v0.0.1');
+  assert.equal(stream.written.join(''), 'auto720p v0.0.1\n\n');
+});
+
 test('progressBar renders at 0, 0.5, 1', () => {
   const ui = createUi({ stream: fakeStream(), isTTY: false, colorEnabled: false });
   const zero = ui.progressBar(0, 10);

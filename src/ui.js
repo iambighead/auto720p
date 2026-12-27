@@ -100,9 +100,11 @@ export function createUi({
       writeLine(`${c('cyan', 'i')} ${text}`);
     },
 
-    /** Standalone title line (no "i" prefix), e.g. the program name. */
+    /** Standalone title line (no "i" prefix), e.g. the program name.
+     *  Followed by a blank line so the header is visually separated. */
     title(text) {
       writeLine(c('bold', text));
+      writeLine('');
     },
 
     /** Per-file result line. state: done | failed | skipped | queued | plain */
