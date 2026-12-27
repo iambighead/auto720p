@@ -9,7 +9,7 @@
  * - video bitrate targeted at the source bitrate (when known)
  * - hevc_nvenc option block vs libx265 option block depending on encoder
  * - audio: copy when source is already mp3, else transcode to mp3 192k
- * - map video + first audio only, drop subtitles/data (-sn)
+ * - map first video + all audio streams, drop subtitles/data (-sn)
  * - always +faststart, mp4 muxer
  */
 const FPS_CAP = 30;
