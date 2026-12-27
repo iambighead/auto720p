@@ -50,7 +50,15 @@ export async function verifyOutput(input, output, {
 
 function runDecodeCheck(spawnFn, ffmpegPath, output, onChild, durationMs, timeoutOverride) {
   return new Promise((resolve) => {
-    const child = spawnFn(ffmpegPath, ['-v', 'error', '-i', output, '-f', 'null', '-']);
+    let child;
+    try {
+      child = spawnFn(ffmpegPath, ['-v', 'error', '-i', output, '-f', 'null', '-']);
+    } catch (err) {
+      // A synchronous spawn throw (e.g. invalid args) must not reject: this
+      // function always resolves, matching the async 'error' path below.
+      resolve(`decode check could not run: ${err.message}`);
+      return;
+    }
     onChild(child);
     let stderr = '';
     let settled = false;

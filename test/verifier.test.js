@@ -40,6 +40,18 @@ test('verifyOutput not ok when decode exits non-zero', async () => {
   assert.ok(verdict.reasons.some((r) => /decode check failed/.test(r)));
 });
 
+test('verifyOutput resolves (never rejects) when spawn throws synchronously', async () => {
+  // A synchronous spawn throw must resolve with a reason, not reject, so the
+  // caller always gets a verdict instead of an exception.
+  const spawn = () => { throw new Error('spawn EACCES'); };
+  const verdict = await verifyOutput('in.mp4', 'out.mp4', {
+    spawn,
+    stat: statFactory(1000, 500),
+  });
+  assert.equal(verdict.ok, false);
+  assert.ok(verdict.reasons.some((r) => /decode check could not run: spawn EACCES/.test(r)));
+});
+
 test('verifyOutput not ok when output not smaller', async () => {
   const spawn = createFakeSpawn({ code: 0, stderr: '' });
   const verdict = await verifyOutput('in.mp4', 'out.mp4', {
