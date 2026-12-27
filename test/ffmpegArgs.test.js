@@ -5,12 +5,12 @@ import { buildFfmpegArgs } from '../src/ffmpegArgs.js';
 const analysisMp3 = {
   durationMs: 10000,
   video: { width: 1920, height: 1080, bitRate: 5000000, frameRate: 60 },
-  audio: [{ codec: 'mp3', channels: 2, sampleRate: '48000' }],
+  audio: [{ codec: 'mp3' }],
 };
 
 const analysisAac = {
   ...analysisMp3,
-  audio: [{ codec: 'aac', channels: 2, sampleRate: '48000' }],
+  audio: [{ codec: 'aac' }],
 };
 
 test('NVENC path contains hardware options and lanczos filter', () => {

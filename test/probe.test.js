@@ -10,7 +10,7 @@ test('analyzeVideo returns full analysis', async () => {
   assert.equal(analysis.video.height, 1080);
   assert.equal(analysis.video.width, 1920);
   assert.equal(analysis.durationMs, 12500);
-  assert.deepEqual(analysis.audio, [{ codec: 'aac', channels: 2, sampleRate: '48000' }]);
+  assert.deepEqual(analysis.audio, [{ codec: 'aac' }]);
 });
 
 test('analyzeVideo detects mp3 audio', async () => {

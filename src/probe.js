@@ -9,7 +9,7 @@ export async function analyzeVideo(file, { ffprobePath = 'ffprobe', spawn: spawn
   const args = [
     '-v', 'error',
     '-show_entries',
-    'stream=codec_type,codec_name,width,height,bit_rate,avg_frame_rate,channels,sample_rate',
+    'stream=codec_type,codec_name,width,height,bit_rate,avg_frame_rate',
     '-show_entries', 'format=duration,bit_rate,size',
     '-of', 'json',
     file,
@@ -35,11 +35,7 @@ export async function analyzeVideo(file, { ffprobePath = 'ffprobe', spawn: spawn
 
   const audio = streams
     .filter((s) => s.codec_type === 'audio')
-    .map((s) => ({
-      codec: s.codec_name,
-      channels: s.channels,
-      sampleRate: s.sample_rate,
-    }));
+    .map((s) => ({ codec: s.codec_name }));
 
   const durationSec = Number.parseFloat(data.format?.duration ?? '0');
 
