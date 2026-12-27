@@ -33,4 +33,14 @@ async function main() {
   }
 }
 
-main().then((code) => process.exit(code));
+// Set process.exitCode and let the event loop drain instead of calling
+// process.exit(): abrupt exit can truncate buffered stdout when it is a pipe
+// (e.g. `auto720p ... | tee log`), losing the final summary. The reject arm is
+// a safety net for anything thrown outside main's try (e.g. createUi).
+main().then(
+  (code) => { process.exitCode = code; },
+  (err) => {
+    process.stderr.write(`fatal: ${err.message}\n`);
+    process.exitCode = 1;
+  },
+);
