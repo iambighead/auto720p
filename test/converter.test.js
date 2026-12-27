@@ -122,3 +122,42 @@ test('convertTo720p quotes the command so paths with spaces stay re-runnable', a
     'a path with a space is wrapped in single quotes',
   );
 });
+
+test('convertTo720p signals indeterminate progress when duration is unknown', async () => {
+  const spawn = createFakeSpawn({
+    chunks: [
+      'out_time_ms=2500000\nprogress=continue\n',
+      'out_time_ms=7500000\nprogress=continue\n',
+      'out_time_ms=10000000\nprogress=end\n',
+    ],
+  });
+  const fractions = [];
+  let indeterminates = 0;
+  await convertTo720p('in.mp4', 'out.mp4', {
+    analysis: { ...analysis, durationMs: 0 },
+    spawn,
+    onProgress: (f) => fractions.push(f),
+    onIndeterminate: () => { indeterminates += 1; },
+  });
+  // No total duration means no fraction is possible (and no fake 100% on exit);
+  // activity is signalled per advancing progress line instead.
+  assert.deepEqual(fractions, [], 'onProgress never fires without a duration');
+  assert.equal(indeterminates, 3, 'onIndeterminate fires per advancing progress line');
+});
+
+test('convertTo720p throttles indeterminate signals to advancing media time', async () => {
+  const spawn = createFakeSpawn({
+    chunks: [
+      'out_time_ms=5000000\nprogress=continue\n',
+      'out_time_ms=5000000\nprogress=continue\n', // same media time: no new signal
+      'out_time_ms=9000000\nprogress=continue\n',
+    ],
+  });
+  let indeterminates = 0;
+  await convertTo720p('in.mp4', 'out.mp4', {
+    analysis: { ...analysis, durationMs: 0 },
+    spawn,
+    onIndeterminate: () => { indeterminates += 1; },
+  });
+  assert.equal(indeterminates, 2, 'a repeated out_time_ms does not re-signal');
+});

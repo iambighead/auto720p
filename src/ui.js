@@ -73,6 +73,18 @@ export function createUi({
   // Draw the current progress line: in-place on a TTY, milestone-only otherwise.
   function renderProgress() {
     const { label, fraction, eta } = currentProgress;
+    if (fraction === null) {
+      // Indeterminate: the source duration is unknown, so there is no fraction
+      // to show. Cycle a frame on each update as an activity indicator instead.
+      const frame = FRAMES[spinnerFrame % FRAMES.length];
+      spinnerFrame = (spinnerFrame + 1) % FRAMES.length;
+      const text = `${fitLabel(label, 40)} ${c('cyan', frame)}`;
+      if (isTTY) {
+        clearLine();
+        stream.write(text);
+      }
+      return;
+    }
     // space + 39-char bar, plus the " eta" suffix when present.
     const reserved = 40 + (eta ? eta.length + 1 : 0);
     const text = `${fitLabel(label, reserved)} ${renderBar(fraction)}${eta ? ` ${eta}` : ''}`;
@@ -188,6 +200,16 @@ export function createUi({
     /** In-place progress line (TTY) or throttled plain line. */
     progress(label, fraction, eta = '') {
       currentProgress = { label, fraction, eta };
+      renderProgress();
+    },
+
+    /**
+     * Indeterminate progress line for when the source duration is unknown and
+     * no fraction can be computed. Shows the label with a cycling frame as an
+     * activity indicator (TTY only; nothing is drawn when piped).
+     */
+    progressIndeterminate(label) {
+      currentProgress = { label, fraction: null, eta: '' };
       renderProgress();
     },
 

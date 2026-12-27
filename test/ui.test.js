@@ -75,6 +75,34 @@ test('progress clamps out-of-range fractions', () => {
   assert.ok(out.includes(`[${'█'.repeat(30)}] 100.0%`), 'above 1 clamps to 100%');
 });
 
+test('progressIndeterminate draws the label with an activity frame on a TTY', () => {
+  const stream = fakeStream();
+  const ui = createUi({ stream, isTTY: true, colorEnabled: false });
+  ui.progressIndeterminate('1 / 1 - a.mp4');
+  const out = stream.written.join('');
+  assert.ok(out.includes('1 / 1 - a.mp4'), 'label shown');
+  assert.ok(out.includes('⠋'), 'activity frame shown');
+  assert.ok(!out.includes('%'), 'no percentage when the duration is unknown');
+});
+
+test('progressIndeterminate cycles frames on successive updates', () => {
+  const stream = fakeStream();
+  const ui = createUi({ stream, isTTY: true, colorEnabled: false });
+  ui.progressIndeterminate('a.mp4');
+  ui.progressIndeterminate('a.mp4');
+  const out = stream.written.join('');
+  assert.ok(out.includes('⠋'), 'first frame');
+  assert.ok(out.includes('⠙'), 'second frame');
+});
+
+test('progressIndeterminate draws nothing when not a TTY', () => {
+  const stream = fakeStream();
+  stream.isTTY = false;
+  const ui = createUi({ stream, isTTY: false, colorEnabled: false });
+  ui.progressIndeterminate('a.mp4');
+  assert.equal(stream.written.join(''), '', 'nothing drawn when piped');
+});
+
 test('progress appends the eta suffix after the percent', () => {
   const stream = fakeStream();
   const ui = createUi({ stream, isTTY: false, colorEnabled: false });

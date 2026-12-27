@@ -12,8 +12,9 @@ export function outputPathFor(input) {
 
 /**
  * Convert a video to 720p H.265 using the attribute-driven command builder.
- * Reports progress as a 0..1 fraction via onProgress. Resolves on exit 0,
- * rejects otherwise.
+ * Reports progress as a 0..1 fraction via onProgress. When the source duration
+ * is unknown (durationMs 0) no fraction is possible, so onIndeterminate is
+ * called instead as media time advances. Resolves on exit 0, rejects otherwise.
  */
 export async function convertTo720p(input, output, {
   ffmpegPath = 'ffmpeg',
@@ -23,6 +24,7 @@ export async function convertTo720p(input, output, {
   lookahead = 48,
   spawn: spawnFn = spawn,
   onProgress = () => {},
+  onIndeterminate = () => {},
   onChild = () => {},
   onCommand = () => {},
 } = {}) {
@@ -39,12 +41,22 @@ export async function convertTo720p(input, output, {
   // ffmpeg out_time_ms is in microseconds; durationMs is in milliseconds.
   const totalUs = (analysis?.durationMs ?? 0) * 1000;
   let lastFraction = 0;
+  let lastIndeterminateUs = -1;
 
   const handleProgressLine = (line) => {
     const match = /^out_time_ms=(\d+)$/.exec(line.trim());
     if (!match) return;
     const us = Number.parseInt(match[1], 10);
-    if (!Number.isFinite(us) || us < 0 || totalUs <= 0) return;
+    if (!Number.isFinite(us) || us < 0) return;
+    if (totalUs <= 0) {
+      // Duration unknown: no fraction is possible, but signal activity so the
+      // UI can show an indeterminate indicator. Throttle on media-time advance.
+      if (us > lastIndeterminateUs) {
+        lastIndeterminateUs = us;
+        onIndeterminate();
+      }
+      return;
+    }
     const frac = Math.min(1, us / totalUs);
     if (frac > lastFraction) {
       lastFraction = frac;
@@ -70,7 +82,9 @@ export async function convertTo720p(input, output, {
     child.on('close', (code) => {
       if (buffer.trim()) handleProgressLine(buffer.trim());
       if (code === 0) {
-        if (lastFraction < 1) onProgress(1);
+        // Complete the bar only when a real fraction exists; with an unknown
+        // duration there is no total, so "1" would be meaningless.
+        if (totalUs > 0 && lastFraction < 1) onProgress(1);
         resolve();
       } else {
         reject(new Error(`ffmpeg failed for ${input} (exit ${code}): ${tail(stderr)}`));

@@ -179,6 +179,11 @@ export async function run(config, deps = {}) {
         const etaMs = etaTracker.update(f);
         ui.progress(progressLabel, f, f < 1 ? formatEta(etaMs) : '');
       };
+      // When the source duration is unknown there is no fraction (and no ETA);
+      // show an activity indicator instead so the line is not frozen.
+      const reportIndeterminate = () => {
+        ui.progressIndeterminate(progressLabel);
+      };
 
       // Mark this output as "in flight" so a signal can clean it up; clear it
       // once the job is done (the output is then complete, not partial).
@@ -204,6 +209,7 @@ export async function run(config, deps = {}) {
             lookahead,
             spawn,
             onProgress: reportProgress,
+            onIndeterminate: reportIndeterminate,
             onChild: (child) => { currentChild = child; },
             onCommand: reportCommand,
           });
@@ -221,6 +227,7 @@ export async function run(config, deps = {}) {
             targetHeight: heightThreshold,
             spawn,
             onProgress: reportProgress,
+            onIndeterminate: reportIndeterminate,
             onChild: (child) => { currentChild = child; },
             onCommand: reportCommand,
           });

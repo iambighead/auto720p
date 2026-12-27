@@ -19,6 +19,7 @@ function fakeUi() {
     spinnerToInfo: (t) => events.push(['spin-info', t]),
     status: (label, state, detail) => events.push(['status', label, state, detail]),
     progress: (label, f) => events.push(['progress', label, f]),
+    progressIndeterminate: (label) => events.push(['progress-indeterminate', label]),
     progressDone: () => events.push(['progress-done']),
     summary: (counts) => events.push(['summary', counts]),
   };
@@ -62,6 +63,7 @@ function createRunSpawn({
   audioCodec = 'aac',
   nvencConvertFails = false,
   size = '2147483648',
+  duration = '10.0',
   freeVramMib = undefined,
 } = {}) {
   const calls = [];
@@ -92,7 +94,7 @@ function createRunSpawn({
             { index: 0, codec_type: 'video', codec_name: 'h264', width: 1920, height, pix_fmt: 'yuv420p' },
             { index: 1, codec_type: 'audio', codec_name: audioCodec, channels: 2, sample_rate: '48000' },
           ],
-          format: { duration: '10.0', size },
+          format: { duration, size },
         });
         child.stdout.emit('data', Buffer.from(json));
         child.emit('close', 0);
@@ -183,6 +185,27 @@ test('run prefixes progress with job counter (current / total - filename)', asyn
   const labels = ui.events.filter((e) => e[0] === 'progress').map((e) => e[1]);
   assert.ok(labels.includes('1 / 2 - a.mp4'), `expected "1 / 2 - a.mp4", got ${JSON.stringify(labels)}`);
   assert.ok(labels.includes('2 / 2 - b.mp4'), `expected "2 / 2 - b.mp4", got ${JSON.stringify(labels)}`);
+});
+
+test('run shows indeterminate progress when the duration is unknown', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 }, duration: '0' });
+  const result = await run(config, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  assert.equal(result.converted, 1, 'conversion still succeeds');
+  // An activity indicator is shown, and no determinate bar/ETA is produced
+  // (there is no total duration to compute a fraction from).
+  const indeterminate = ui.events.filter((e) => e[0] === 'progress-indeterminate');
+  assert.ok(indeterminate.length >= 1, 'indeterminate indicator shown');
+  assert.ok(
+    !ui.events.some((e) => e[0] === 'progress'),
+    'no determinate progress bar without a duration',
+  );
 });
 
 test('run retries with libx265 when NVENC conversion fails at runtime', async () => {
