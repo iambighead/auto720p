@@ -74,7 +74,7 @@ export function selectFromQueue(jobs, {
         lines.push(` ${pointer} ${mark} ${String(i + 1).padStart(3)}. ${path.basename(job.file)} (${meta})`);
       }
       lines.push('');
-      lines.push('  [space] toggle .  [<-/->] page .  [a] all .  [n] none .  [Enter] process .  [q] quit');
+      lines.push('  [space] toggle . [Enter] process . [<-/->] page . [a]ll . [n]one . [q]uit');
       // Clear the screen and redraw so moving/toggling feels in-place.
       output.write('\x1b[2J\x1b[H');
       output.write(`${lines.join('\n')}\n`);
