@@ -11,8 +11,6 @@ import { formatBytes, formatSizeDetail } from './format.js';
 import { registerSignalCleanup } from './signals.js';
 import { VERSION } from './version.js';
 
-const HEIGHT_THRESHOLD = 720;
-
 /**
  * Result-line label: the filename, prefixed with its immediate parent folder
  * when the file sits in a subdirectory of the scan root — only one level up,
@@ -47,6 +45,9 @@ export async function run(config, deps = {}) {
   // If that command fails (e.g. no GPU), fall back to CPU (libx265) per file.
   const encoder = deps.encoder ?? 'hevc_nvenc';
   const selectFn = deps.selectFromQueue ?? selectFromQueue;
+  // Queue videos taller than this and transcode down to it: 720p by default,
+  // 1080p with --fullhd.
+  const heightThreshold = config.fullHd ? 1080 : 720;
 
   // Track the conversion in flight so an interrupting signal (Ctrl+C / TERM)
   // can remove the half-written output before we exit.
@@ -61,6 +62,9 @@ export async function run(config, deps = {}) {
 
   try {
     ui.title(`auto720p v${VERSION}`);
+    if (config.fullHd) {
+      ui.info(`selecting > ${heightThreshold}p video and transcode to ${heightThreshold}p (--fullhd)`);
+    }
     ui.info(`scanning ${folder} for mp4 files...`);
     const files = await scanMp4Files(folder, { readdir, exclude: config.exclude ?? [] });
     ui.info(`found ${files.length} mp4 file(s), encoder: ${encoder}`);
@@ -71,7 +75,7 @@ export async function run(config, deps = {}) {
     const queuedJobs = [];
     let skipped = 0;
 
-    // Phase 1: probe every file, collect those above 720p.
+    // Phase 1: probe every file, collect those above the height threshold.
     for (const file of files) {
       const name = path.basename(file);
 
@@ -102,7 +106,7 @@ export async function run(config, deps = {}) {
       const size = formatBytes(analysis.sizeBytes);
       const detail = size ? `${analysis.video.height}p / ${size}` : `${analysis.video.height}p`;
 
-      if (analysis.video.height <= HEIGHT_THRESHOLD) {
+      if (analysis.video.height <= heightThreshold) {
         skipped += 1;
         ui.status(name, 'plain', detail);
         continue;
@@ -112,7 +116,7 @@ export async function run(config, deps = {}) {
       queuedJobs.push({ file, analysis });
     }
 
-    // Nothing above the 720p threshold (or everything filtered out): report and
+    // Nothing above the height threshold (or everything filtered out): report and
     // exit before the interactive step, so it applies with or without -i.
     if (queuedJobs.length === 0) {
       ui.info('no qualified video files found');
@@ -163,6 +167,7 @@ export async function run(config, deps = {}) {
             ffmpegPath: ffmpeg,
             analysis,
             encoder,
+            targetHeight: heightThreshold,
             spawn,
             onProgress: reportProgress,
             onChild: (child) => { currentChild = child; },
@@ -176,6 +181,7 @@ export async function run(config, deps = {}) {
             ffmpegPath: ffmpeg,
             analysis,
             encoder: 'libx265',
+            targetHeight: heightThreshold,
             spawn,
             onProgress: reportProgress,
             onChild: (child) => { currentChild = child; },

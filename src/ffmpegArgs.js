@@ -3,7 +3,8 @@
  * No command is hardcoded — switches are chosen from the analyzed attributes.
  *
  * Decision rules (docs/designs.md §6.5.2):
- * - lanczos scale filter to height 720 (even width), frame rate capped at 30fps
+ * - lanczos scale filter to the target height (720 by default, even width),
+ *   frame rate capped at 30fps
  * - video bitrate targeted at the source bitrate (when known)
  * - hevc_nvenc option block vs libx265 option block depending on encoder
  * - audio: copy when source is already mp3, else transcode to mp3 192k
@@ -12,12 +13,12 @@
  */
 const FPS_CAP = 30;
 
-export function buildFfmpegArgs({ analysis, input, output, encoder }) {
+export function buildFfmpegArgs({ analysis, input, output, encoder, targetHeight = 720 }) {
   const video = analysis.video ?? {};
   // Cap the frame rate at 30fps. Only resample when the source is faster than
   // the cap (or its rate is unknown, so the cap can be enforced); sources at
   // or below 30fps pass through untouched rather than being upsampled.
-  const scaleFilter = 'scale=-2:720:flags=lanczos+accurate_rnd+full_chroma_int+full_chroma_inp';
+  const scaleFilter = `scale=-2:${targetHeight}:flags=lanczos+accurate_rnd+full_chroma_int+full_chroma_inp`;
   const frameRate = video.frameRate;
   const needsFpsCap = frameRate == null || frameRate > FPS_CAP;
   const vf = needsFpsCap

@@ -614,3 +614,56 @@ test('run shows the parent folder in the result line for subdirectory files', as
   assert.equal(results.length, 1);
   assert.deepEqual(results[0].slice(1), [1, 1, true, 'xyz/file.mp4', '(2GB -> 500B)']);
 });
+
+test('run --fullhd queues only >1080p and transcodes to 1080p', async () => {
+  const ui = fakeUi();
+  const unlinked = [];
+  // hd.mp4 is exactly 1080 (ignored under --fullhd); uhd.mp4 is 2160 (queued).
+  const spawn = createRunSpawn({ heights: { 'hd.mp4': 1080, 'uhd.mp4': 2160 } });
+
+  const result = await run({ ...config, fullHd: true }, {
+    readdir: fakeReaddir(['/v/hd.mp4', '/v/uhd.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async (p) => { unlinked.push(p); },
+    ui,
+  });
+
+  assert.equal(result.converted, 1);
+  assert.equal(result.skipped, 1, 'the 1080p file is ignored under --fullhd');
+  assert.deepEqual(unlinked, ['/v/uhd.mp4']);
+
+  // The conversion scales to 1080, not 720.
+  const convertCall = spawn.calls.find((c) => c.args.join(' ').includes('-vf'));
+  assert.ok(convertCall, 'expected a conversion call');
+  assert.ok(convertCall.args.join(' ').includes('scale=-2:1080'), 'expected scale to 1080');
+});
+
+test('run --fullhd prints the mode info line', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'uhd.mp4': 2160 } });
+  await run({ ...config, fullHd: true }, {
+    readdir: fakeReaddir(['/v/uhd.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  const notice = ui.events.find((e) => e[0] === 'info' && e[1].includes('selecting > 1080p'));
+  assert.ok(notice, 'expected the --fullhd info line');
+  assert.match(notice[1], /transcode to 1080p/);
+});
+
+test('run without --fullhd does not print the fullhd info line', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 } });
+  await run(config, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  const notice = ui.events.find((e) => e[0] === 'info' && e[1].includes('selecting > 1080p'));
+  assert.equal(notice, undefined);
+});

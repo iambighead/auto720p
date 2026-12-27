@@ -31,6 +31,9 @@ for deployment. Zero runtime dependencies.
 
 Re-runs are idempotent: files already ending in `.265.mp4` are ignored.
 
+With `-fhd` / `--fullhd`, the threshold becomes 1080p: only videos **taller
+than 1080p** are queued, and they are scaled to **1080p** instead of 720p.
+
 > **Safety:** the original file is only deleted after the converted file has
 > passed both integrity checks (clean full decode **and** smaller than the
 > original). If anything fails, the original is left untouched and the partial
@@ -65,6 +68,7 @@ node src/index.js --folder /path/to/videos --ffmpeg /usr/bin/ffmpeg --ffprobe /u
 | `-s, --size`    | —                 | no       | —          | Skip videos smaller than this size (not probed or queued). Suffix `G` for gigabytes, `M` for megabytes (e.g. `2G`, `500M`) |
 | `-i, --interactive` | —             | no       | —          | After scanning, pick which queued videos to process |
 | `-k, --keep`    | —                 | no       | —          | Keep the original files after conversion (skips the size check; originals are always retained) |
+| `-fhd, --fullhd` | —                | no       | —          | Only queue videos taller than 1080p and transcode them to 1080p instead of 720p |
 | `-v, --version` | —                 | no       | —          | Show the version and exit |
 | `-h, --help`    | —                 | no       | —          | Show help |
 

@@ -118,3 +118,13 @@ test('input position follows -i', () => {
   assert.equal(args[iIdx + 1], 'in.mp4');
   assert.ok(args.includes('-nostdin'));
 });
+
+test('targetHeight overrides the scale filter height (default stays 720)', () => {
+  const hd = buildFfmpegArgs({ analysis: analysisAac, input: 'in.mp4', output: 'out.mp4', encoder: 'libx265', targetHeight: 1080 });
+  const hdVf = hd[hd.indexOf('-vf') + 1];
+  assert.ok(hdVf.includes('scale=-2:1080'), `expected scale to 1080, got: ${hdVf}`);
+
+  const def = buildFfmpegArgs({ analysis: analysisAac, input: 'in.mp4', output: 'out.mp4', encoder: 'libx265' });
+  const defVf = def[def.indexOf('-vf') + 1];
+  assert.ok(defVf.includes('scale=-2:720'), `expected default scale to 720, got: ${defVf}`);
+});

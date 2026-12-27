@@ -14,7 +14,7 @@ export class CliError extends Error {
 export const USAGE = `auto720p — re-encode MP4 videos above 720p to H.265
 
 Usage:
-  auto720p --folder <path> [--ffmpeg <path>] [--ffprobe <path>] [--exclude <dir>] [-s <size>] [-i] [-k]
+  auto720p --folder <path> [--ffmpeg <path>] [--ffprobe <path>] [--exclude <dir>] [-s <size>] [-i] [-k] [-fhd]
 
 Parameters:
   -f, --folder    Root folder to scan recursively for .mp4 files (required)
@@ -28,6 +28,9 @@ Parameters:
                   After scanning, pick which queued videos to process
   -k, --keep      Keep the original files after conversion instead of deleting
                   them (the size check is skipped; originals are always kept)
+  -fhd, --fullhd
+                  Only queue videos taller than 1080p and transcode them to
+                  1080p instead of 720p
   -v, --version   Show the version and exit
   -h, --help      Show this help
 
@@ -40,10 +43,13 @@ Environment variables (used when the matching parameter is omitted):
  * relative --exclude paths.
  */
 export function parseCliArgs(argv, env = {}, cwd = process.cwd()) {
+  // -fhd is a multi-char alias for --fullhd. parseArgs shorts are single-char
+  // only (-f is --folder), so rewrite the alias before parsing.
+  const args = argv.map((a) => (a === '-fhd' ? '--fullhd' : a));
   let values;
   try {
     ({ values } = parseArgs({
-      args: argv,
+      args,
       options: {
         folder: { type: 'string', short: 'f' },
         ffmpeg: { type: 'string' },
@@ -52,6 +58,7 @@ export function parseCliArgs(argv, env = {}, cwd = process.cwd()) {
         size: { type: 'string', short: 's' },
         interactive: { type: 'boolean', short: 'i' },
         keep: { type: 'boolean', short: 'k' },
+        fullhd: { type: 'boolean' },
         version: { type: 'boolean', short: 'v' },
         help: { type: 'boolean', short: 'h' },
       },
@@ -87,6 +94,7 @@ export function parseCliArgs(argv, env = {}, cwd = process.cwd()) {
     minSize,
     interactive: Boolean(values.interactive),
     keep: Boolean(values.keep),
+    fullHd: Boolean(values.fullhd),
   };
 }
 
