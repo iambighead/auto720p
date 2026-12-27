@@ -517,45 +517,45 @@ test('run prints the auto720p title line first', async () => {
   assert.deepEqual(ui.events[0], ['title', `auto720p v${VERSION}`], 'title is the first line');
 });
 
-test('run prints a keep notice before processing when --keep is set', async () => {
+test('run prints a keep debug notice when --keep and --debug are set', async () => {
   const ui = fakeUi();
   const spawn = createRunSpawn({ heights: { 'a.mp4': 1080 } });
-  await run({ ...config, keep: true }, {
+  await run({ ...config, keep: true, debug: true }, {
     readdir: fakeReaddir(['/v/a.mp4']),
     spawn,
     stat: statFactory(),
     unlink: async () => {},
     ui,
   });
-  const notice = ui.events.find((e) => e[0] === 'info' && e[1].includes('original files will be kept'));
+  const notice = ui.events.find((e) => e[0] === 'debug' && e[1].includes('original files will be kept'));
   assert.ok(notice, 'expected a keep notice');
 });
 
 test('run does not print a keep notice without --keep', async () => {
   const ui = fakeUi();
   const spawn = createRunSpawn({ heights: { 'a.mp4': 1080 } });
-  await run(config, {
+  await run({ ...config, debug: true }, {
     readdir: fakeReaddir(['/v/a.mp4']),
     spawn,
     stat: statFactory(),
     unlink: async () => {},
     ui,
   });
-  const notice = ui.events.find((e) => e[0] === 'info' && e[1].includes('original files will be kept'));
+  const notice = ui.events.find((e) => (e[0] === 'info' || e[0] === 'debug') && e[1].includes('original files will be kept'));
   assert.equal(notice, undefined);
 });
 
-test('run mentions the --size threshold in the scanning output', async () => {
+test('run mentions the --size threshold in a debug notice', async () => {
   const ui = fakeUi();
   const spawn = createRunSpawn({ heights: { 'a.mp4': 480 } });
-  await run({ ...config, minSize: 2 * 1024 ** 3 }, {
+  await run({ ...config, minSize: 2 * 1024 ** 3, debug: true }, {
     readdir: fakeReaddir(['/v/a.mp4']),
     spawn,
     stat: statFactory(),
     unlink: async () => {},
     ui,
   });
-  const note = ui.events.find((e) => e[0] === 'info' && e[1].includes('are ignored'));
+  const note = ui.events.find((e) => e[0] === 'debug' && e[1].includes('are ignored'));
   assert.ok(note, 'expected a --size note');
   assert.match(note[1], /2GB/, 'the threshold is shown');
 });
@@ -563,14 +563,14 @@ test('run mentions the --size threshold in the scanning output', async () => {
 test('run does not print a --size note without --size', async () => {
   const ui = fakeUi();
   const spawn = createRunSpawn({ heights: { 'a.mp4': 480 } });
-  await run(config, {
+  await run({ ...config, debug: true }, {
     readdir: fakeReaddir(['/v/a.mp4']),
     spawn,
     stat: statFactory(),
     unlink: async () => {},
     ui,
   });
-  const note = ui.events.find((e) => e[0] === 'info' && e[1].includes('are ignored'));
+  const note = ui.events.find((e) => (e[0] === 'info' || e[0] === 'debug') && e[1].includes('are ignored'));
   assert.equal(note, undefined);
 });
 
@@ -601,77 +601,70 @@ test('run lists every active switch notice before scanning starts', async () => 
     ui,
     selectFromQueue: async (jobs) => jobs,
   });
-  const infoTexts = ui.events.filter((e) => e[0] === 'info').map((e) => e[1]);
-  const scanIdx = infoTexts.findIndex((t) => t.startsWith('scanning '));
+  // The scanning line is info; the switch notices are debug. Compare their
+  // positions in the full event list to verify the notices come first.
+  const scanIdx = ui.events.findIndex((e) => e[0] === 'info' && e[1].startsWith('scanning '));
   assert.ok(scanIdx >= 0, 'expected a scanning line');
   const notices = [
     'selecting > 1080p',
     'original files will be kept',
-    'debug mode:',
     'are ignored',
     'interactive mode:',
   ];
   for (const needle of notices) {
-    const idx = infoTexts.findIndex((t) => t.includes(needle));
-    assert.ok(idx >= 0, `expected a notice containing "${needle}"`);
+    const idx = ui.events.findIndex((e) => e[0] === 'debug' && e[1].includes(needle));
+    assert.ok(idx >= 0, `expected a debug notice containing "${needle}"`);
     assert.ok(idx < scanIdx, `the "${needle}" notice must come before scanning`);
   }
 });
 
-test('run prints a debug notice only with --debug', async () => {
-  const withDebug = fakeUi();
-  await run({ ...config, debug: true }, {
-    readdir: fakeReaddir(['/v/a.mp4']),
-    spawn: createRunSpawn({ heights: { 'a.mp4': 480 } }),
+test('run prints no switch notices without --debug', async () => {
+  const ui = fakeUi();
+  // Switches are set, but debug is off: none of the notices should appear.
+  await run({ ...config, fullHd: true, keep: true, minSize: 500 }, {
+    readdir: fakeReaddir(['/v/uhd.mp4']),
+    spawn: createRunSpawn({ heights: { 'uhd.mp4': 2160 } }),
     stat: statFactory(),
     unlink: async () => {},
-    ui: withDebug,
+    ui,
   });
-  assert.ok(
-    withDebug.events.some((e) => e[0] === 'info' && e[1].includes('debug mode:')),
-    'expected a debug notice with --debug',
-  );
-
-  const without = fakeUi();
-  await run(config, {
-    readdir: fakeReaddir(['/v/a.mp4']),
-    spawn: createRunSpawn({ heights: { 'a.mp4': 480 } }),
-    stat: statFactory(),
-    unlink: async () => {},
-    ui: without,
-  });
-  assert.ok(
-    !without.events.some((e) => e[0] === 'info' && e[1].includes('debug mode:')),
-    'no debug notice without --debug',
-  );
+  const needles = ['selecting >', 'original files will be kept', 'are ignored', 'interactive mode:'];
+  for (const needle of needles) {
+    assert.ok(
+      !ui.events.some((e) => (e[0] === 'info' || e[0] === 'debug') && e[1].includes(needle)),
+      `no "${needle}" notice without --debug`,
+    );
+  }
 });
 
-test('run prints an interactive notice only with --interactive', async () => {
-  const withInteractive = fakeUi();
+test('run prints an interactive debug notice only with --debug and --interactive', async () => {
+  const withBoth = fakeUi();
+  await run({ ...config, debug: true, interactive: true }, {
+    readdir: fakeReaddir(['/v/a.mp4']),
+    spawn: createRunSpawn({ heights: { 'a.mp4': 480 } }),
+    stat: statFactory(),
+    unlink: async () => {},
+    ui: withBoth,
+    selectFromQueue: async (jobs) => jobs,
+  });
+  assert.ok(
+    withBoth.events.some((e) => e[0] === 'debug' && e[1].includes('interactive mode:')),
+    'expected an interactive debug notice with --debug and --interactive',
+  );
+
+  // --interactive without --debug: the notice is suppressed.
+  const withoutDebug = fakeUi();
   await run({ ...config, interactive: true }, {
     readdir: fakeReaddir(['/v/a.mp4']),
     spawn: createRunSpawn({ heights: { 'a.mp4': 480 } }),
     stat: statFactory(),
     unlink: async () => {},
-    ui: withInteractive,
+    ui: withoutDebug,
     selectFromQueue: async (jobs) => jobs,
   });
   assert.ok(
-    withInteractive.events.some((e) => e[0] === 'info' && e[1].includes('interactive mode:')),
-    'expected an interactive notice with --interactive',
-  );
-
-  const without = fakeUi();
-  await run(config, {
-    readdir: fakeReaddir(['/v/a.mp4']),
-    spawn: createRunSpawn({ heights: { 'a.mp4': 480 } }),
-    stat: statFactory(),
-    unlink: async () => {},
-    ui: without,
-  });
-  assert.ok(
-    !without.events.some((e) => e[0] === 'info' && e[1].includes('interactive mode:')),
-    'no interactive notice without --interactive',
+    !withoutDebug.events.some((e) => e[0] === 'debug' && e[1].includes('interactive mode:')),
+    'no interactive notice without --debug',
   );
 });
 
@@ -757,18 +750,18 @@ test('run --fullhd queues only >1080p and transcodes to 1080p', async () => {
   );
 });
 
-test('run --fullhd prints the mode info line', async () => {
+test('run --fullhd prints the mode debug notice', async () => {
   const ui = fakeUi();
   const spawn = createRunSpawn({ heights: { 'uhd.mp4': 2160 } });
-  await run({ ...config, fullHd: true }, {
+  await run({ ...config, fullHd: true, debug: true }, {
     readdir: fakeReaddir(['/v/uhd.mp4']),
     spawn,
     stat: statFactory(),
     unlink: async () => {},
     ui,
   });
-  const notice = ui.events.find((e) => e[0] === 'info' && e[1].includes('selecting > 1080p'));
-  assert.ok(notice, 'expected the --fullhd info line');
+  const notice = ui.events.find((e) => e[0] === 'debug' && e[1].includes('selecting > 1080p'));
+  assert.ok(notice, 'expected the --fullhd debug notice');
   assert.match(notice[1], /transcode to 1080p/);
 });
 
@@ -857,17 +850,17 @@ test('run keeps default lookahead when nvidia-smi is unavailable', async () => {
   assert.ok(debugLines.some((l) => l.includes('nvidia-smi unavailable')), 'expected an unavailable-VRAM debug line');
 });
 
-test('run without --fullhd does not print the fullhd info line', async () => {
+test('run without --fullhd does not print the fullhd notice', async () => {
   const ui = fakeUi();
   const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 } });
-  await run(config, {
+  await run({ ...config, debug: true }, {
     readdir: fakeReaddir(['/v/big.mp4']),
     spawn,
     stat: statFactory(),
     unlink: async () => {},
     ui,
   });
-  const notice = ui.events.find((e) => e[0] === 'info' && e[1].includes('selecting > 1080p'));
+  const notice = ui.events.find((e) => (e[0] === 'info' || e[0] === 'debug') && e[1].includes('selecting > 1080p'));
   assert.equal(notice, undefined);
 });
 

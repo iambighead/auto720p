@@ -65,21 +65,22 @@ export async function run(config, deps = {}) {
 
   try {
     ui.title(`auto720p v${VERSION}`);
-    // Announce every active switch up front, before scanning starts.
-    if (config.fullHd) {
-      ui.info(`selecting > ${heightThreshold}p video and transcode to ${heightThreshold}p (--fullhd)`);
-    }
-    if (config.keep) {
-      ui.info('original files will be kept after conversion (--keep)');
-    }
+    // With --debug, announce every active switch up front, before scanning.
+    // (The --debug notice itself is omitted: it would only print when debug is
+    // already on, telling you debug is on.)
     if (config.debug) {
-      ui.info('debug mode: printing ffmpeg commands and failure reasons (--debug)');
-    }
-    if (config.minSize) {
-      ui.info(`files below ${formatBytes(config.minSize)} are ignored (--size)`);
-    }
-    if (config.interactive) {
-      ui.info('interactive mode: choose which videos to process after scanning (--interactive)');
+      if (config.fullHd) {
+        ui.debug(`selecting > ${heightThreshold}p video and transcode to ${heightThreshold}p (--fullhd)`);
+      }
+      if (config.keep) {
+        ui.debug('original files will be kept after conversion (--keep)');
+      }
+      if (config.minSize) {
+        ui.debug(`files below ${formatBytes(config.minSize)} are ignored (--size)`);
+      }
+      if (config.interactive) {
+        ui.debug('interactive mode: choose which videos to process after scanning (--interactive)');
+      }
     }
     ui.info(`scanning ${folder} for video files...`);
     const files = await scanMp4Files(folder, { readdir, exclude: config.exclude ?? [] });
