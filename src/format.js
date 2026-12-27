@@ -38,11 +38,17 @@ export function parseSize(input) {
  * Build the "(old -> new)" size detail for a result line. Returns
  * "(old -> new)" when both sizes are known, "(old)" when only the original is
  * known (e.g. a failed conversion), or "" when neither is known.
+ *
+ * When the new size is bigger than the original, `color('red', newStr)` is
+ * used to highlight it (pass `ui.color`; defaults to no coloring).
  */
-export function formatSizeDetail(oldBytes, newBytes) {
+export function formatSizeDetail(oldBytes, newBytes, color = (name, text) => text) {
   const oldStr = formatBytes(oldBytes);
   const newStr = formatBytes(newBytes);
-  if (oldStr && newStr) return `(${oldStr} -> ${newStr})`;
+  if (oldStr && newStr) {
+    const shown = newBytes > oldBytes ? color('red', newStr) : newStr;
+    return `(${oldStr} -> ${shown})`;
+  }
   if (oldStr) return `(${oldStr})`;
   return '';
 }

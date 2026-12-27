@@ -123,7 +123,9 @@ Summary
 Each finished file leaves a result line behind: a right-aligned queue number
 (padded to the width of the total), a green `√` on success or a red `x` on
 failure, the filename, and the original → new size. The next progress bar
-starts on the line below.
+starts on the line below. A file in a subdirectory of the scanned folder shows
+its immediate parent (`xyz/file.mp4`), and the new size is highlighted in red
+when it ends up bigger than the original (possible with `--keep`).
 
 ## Build the single executable (SEA)
 

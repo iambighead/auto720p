@@ -32,6 +32,24 @@ function fakeReaddir(files) {
 }
 
 /**
+ * readdir fake that simulates a directory tree. `tree` maps an absolute
+ * directory path to the child names it contains; a name is a directory when
+ * it is itself a key in `tree`, otherwise a file.
+ */
+function treeReaddir(tree) {
+  return async (dir) => (tree[dir] ?? []).map((name) => {
+    const full = path.join(dir, name);
+    const isDir = Boolean(tree[full]);
+    return {
+      name,
+      isFile: () => !isDir,
+      isDirectory: () => isDir,
+      isSymbolicLink: () => false,
+    };
+  });
+}
+
+/**
  * Dispatching fake spawn: routes by argv to ffprobe, decode check, or
  * conversion.
  */
@@ -510,4 +528,25 @@ test('run prints a failed result line with the original size only', async () => 
   const results = ui.events.filter((e) => e[0] === 'result');
   assert.equal(results.length, 1);
   assert.deepEqual(results[0].slice(1), [1, 1, false, 'a.mp4', '(2GB)']);
+});
+
+test('run shows the parent folder in the result line for subdirectory files', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'file.mp4': 1080 } });
+  // Tree: /v/abc/xyz/file.mp4 — the label shows only one level up: xyz/file.mp4.
+  const tree = {
+    '/v': ['abc'],
+    '/v/abc': ['xyz'],
+    '/v/abc/xyz': ['file.mp4'],
+  };
+  await run(config, {
+    readdir: treeReaddir(tree),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  const results = ui.events.filter((e) => e[0] === 'result');
+  assert.equal(results.length, 1);
+  assert.deepEqual(results[0].slice(1), [1, 1, true, 'xyz/file.mp4', '(2GB -> 500B)']);
 });

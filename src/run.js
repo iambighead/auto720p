@@ -14,6 +14,18 @@ import { VERSION } from './version.js';
 const HEIGHT_THRESHOLD = 720;
 
 /**
+ * Result-line label: the filename, prefixed with its immediate parent folder
+ * when the file sits in a subdirectory of the scan root — only one level up,
+ * e.g. "xyz/file.mp4" for "<root>/abc/xyz/file.mp4". Files directly in the
+ * root show just the filename.
+ */
+function resultLabelFor(file, root) {
+  const base = path.basename(file);
+  const dir = path.dirname(file);
+  return dir === root ? base : `${path.basename(dir)}/${base}`;
+}
+
+/**
  * Full pipeline: scan -> probe -> enqueue -> convert -> verify -> cleanup.
  * All side-effectful collaborators are injectable for tests.
  * Returns { converted, skipped, failed, failures }.
@@ -28,6 +40,9 @@ export async function run(config, deps = {}) {
   } = deps;
 
   const { folder, ffmpeg, ffprobe } = config;
+  // Resolved scan root, used to decide whether a result label needs its parent
+  // folder (files in subdirectories of the root show "parent/file.mp4").
+  const root = path.resolve(folder);
   // Assume an NVIDIA GPU is available: build with hevc_nvenc by default.
   // If that command fails (e.g. no GPU), fall back to CPU (libx265) per file.
   const encoder = deps.encoder ?? 'hevc_nvenc';
@@ -184,11 +199,11 @@ export async function run(config, deps = {}) {
         // Success: keep the line, showing original -> new size.
         let newSize = null;
         try { newSize = (await stat(output)).size; } catch { /* output gone */ }
-        ui.result(jobNum, totalJobs, true, name, formatSizeDetail(analysis.sizeBytes, newSize));
+        ui.result(jobNum, totalJobs, true, resultLabelFor(file, root), formatSizeDetail(analysis.sizeBytes, newSize, ui.color));
         return { output };
       } catch (err) {
         // Failure: keep the line, showing the original size only.
-        ui.result(jobNum, totalJobs, false, name, formatSizeDetail(analysis.sizeBytes, null));
+        ui.result(jobNum, totalJobs, false, resultLabelFor(file, root), formatSizeDetail(analysis.sizeBytes, null, ui.color));
         throw err;
       } finally {
         currentOutput = null;

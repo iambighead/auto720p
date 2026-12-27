@@ -70,3 +70,13 @@ test('formatSizeDetail returns empty when the old size is unknown', () => {
   assert.equal(formatSizeDetail(null, null), '');
   assert.equal(formatSizeDetail(null, 5 * GB), '');
 });
+
+test('formatSizeDetail highlights the new size in red when it is bigger', () => {
+  const color = (name, text) => `[${name}:${text}]`;
+  // new (2.5GB) > old (1GB) -> the new size is colored red.
+  assert.equal(formatSizeDetail(1 * GB, 2.5 * GB, color), '(1GB -> [red:2.5GB])');
+  // new (500MB) < old (10GB) -> no coloring.
+  assert.equal(formatSizeDetail(10 * GB, 500 * MB, color), '(10GB -> 500MB)');
+  // equal sizes -> no coloring (only strictly bigger is highlighted).
+  assert.equal(formatSizeDetail(1 * GB, 1 * GB, color), '(1GB -> 1GB)');
+});

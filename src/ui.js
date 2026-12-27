@@ -134,8 +134,10 @@ export function createUi({
       const padded = String(num).padStart(width);
       const marker = ok ? c('green', '√') : c('red', 'x');
       const suffix = detail ? ` ${c('dim', detail)}` : '';
-      // padded num + " - " + marker + space, plus the " detail" suffix.
-      const reserved = width + 5 + (detail ? 1 + detail.length : 0);
+      // padded num + " - " + marker + space, plus the " detail" suffix. Use the
+      // visible length (ANSI stripped) so embedded color codes don't over-trim.
+      const visible = detail.replace(/\x1b\[[0-9;]*m/g, '');
+      const reserved = width + 5 + (detail ? 1 + visible.length : 0);
       writeLine(`${padded} - ${marker} ${fitLabel(label, reserved)}${suffix}`);
     },
 
