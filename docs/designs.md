@@ -2,10 +2,10 @@
 
 ## 1. Overview
 
-`auto720p` is a single-purpose CLI tool that scans a folder tree for MP4 videos,
-re-encodes any video taller than 720p down to 720p using H.265 video and MP3
-audio, verifies the result, and deletes the original only when the converted
-file is proven intact and smaller.
+`auto720p` is a single-purpose CLI tool that scans a folder tree for MP4/MKV
+videos, re-encodes any video taller than 720p down to 720p using H.265 video
+and MP3 audio, verifies the result, and deletes the original only when the
+converted file is proven intact and smaller.
 
 The tool is written in plain JavaScript (ESM, no TypeScript) targeting
 Node.js v26, and is packaged as a single Node SEA (Single Executable
@@ -16,7 +16,7 @@ can stay as native ESM modules bundled into one file.
 
 ### Goals
 
-- Recursively find `*.mp4` files under a user-specified folder.
+- Recursively find `*.mp4` and `*.mkv` files under a user-specified folder.
 - Detect resolution with `ffprobe`; enqueue files whose height is greater
   than 720 pixels.
 - Process the queue strictly one video at a time (sequential).
@@ -68,14 +68,23 @@ no `node_modules` to embed, and keeps the build simple.
 ## 5. CLI interface
 
 ```
-auto720p --folder <path> [--ffmpeg <path>] [--ffprobe <path>]
+auto720p --folder <path> [--ffmpeg <path>] [--ffprobe <path>] [--exclude <dir>]
+         [-s <size>] [-i] [-k] [-fhd] [-d] [-v] [-h]
 ```
 
-| Parameter   | Env var          | Required | Default | Meaning |
-|-------------|------------------|----------|---------|---------|
-| `--folder`  | `AUTO720P_FOLDER`| yes      | —       | Root folder to scan recursively |
-| `--ffmpeg`  | `AUTO720P_FFMPEG`| no       | `ffmpeg`| Path to ffmpeg binary |
-| `--ffprobe` | `AUTO720P_FFPROBE`| no      | `ffprobe`| Path to ffprobe binary |
+| Parameter   | Env var           | Required | Default    | Meaning |
+|-------------|-------------------|----------|------------|---------|
+| `-f, --folder`  | `AUTO720P_FOLDER`  | yes      | —          | Root folder to scan recursively |
+| `--ffmpeg`      | `AUTO720P_FFMPEG`  | no       | `ffmpeg`   | Path to ffmpeg binary |
+| `--ffprobe`     | `AUTO720P_FFPROBE` | no       | `ffprobe`  | Path to ffprobe binary |
+| `--exclude`     | —                 | no       | —          | Directory to skip while scanning; repeatable. Absolute or relative to the current folder |
+| `-s, --size`    | —                 | no       | —          | Skip videos smaller than this size (not probed or queued). Suffix `G`/`M` (e.g. `2G`, `500M`) |
+| `-i, --interactive` | —             | no       | —          | After scanning, pick which queued videos to process |
+| `-k, --keep`    | —                 | no       | —          | Keep the original files after conversion (skips the size check; originals are always retained) |
+| `-fhd, --fullhd` | —                | no       | —          | Only queue videos taller than 1080p and transcode them to 1080p instead of 720p |
+| `-d, --debug`   | —                 | no       | —          | Print the full ffmpeg command per attempt, plus active-switch notices, failure reasons, and free-VRAM/lookahead details |
+| `-v, --version` | —                 | no       | —          | Show the version and exit |
+| `-h, --help`    | —                 | no       | —          | Show help |
 
 Rules:
 
@@ -315,10 +324,16 @@ Two checks, both must pass:
   or `NO_COLOR` is set.
 - Primitives:
   - `spinner` — start/stop/update; interval-based frame cycling
-    (`⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`); used during probing and verification.
+    (`⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`); used during scanning, probing, and verification.
+  - `spinnerToInfo(text)` — finalize the active spinner as a settled `i` info
+    line (stop the animation, then print the line). Used so the scan line spins
+    while scanning and settles into an info line once the scan completes; on a
+    non-TTY the spinner never drew, so this just prints the info line.
   - `progressBar(fraction, width)` — renders `[####----] 42.0%`.
   - `status(label, state)` — per-file result lines with color:
     green `done`, red `failed`, yellow `skipped` (≤720p), cyan `info`.
+  - `debug(text)` — a `d`-marked line printed only under `--debug` (switch
+    notices, ffmpeg commands, failure reasons, VRAM/lookahead).
 - The timer used by the spinner is injectable so tests can drive it
   deterministically.
 
@@ -327,17 +342,31 @@ Two checks, both must pass:
 Pipeline per invocation:
 
 1. Parse/validate CLI config (done in `index.js`, passed in).
-2. Scan folder → list of MP4 paths. Print count.
-3. For each file (sequentially, with spinner): probe height.
-   - height ≤ 720 → mark skipped, continue.
-   - height > 720 → add to queue.
-4. Process queue sequentially. For each job:
-   - convert with progress bar;
-   - verify output;
-   - if verify ok and output smaller → delete original, mark done;
-   - otherwise keep original, mark failed with reasons.
-5. Print summary: converted / skipped / failed counts, list failures.
-6. Exit code: 0 if no failures, 1 if any job failed.
+2. With `--debug`, announce each active switch (`--fullhd`, `--keep`, `--size`,
+   `--interactive`) as a `d` debug line before scanning. (The `--debug` notice
+   itself is omitted — it would only print when debug is already on.)
+3. Scan folder → list of MP4/MKV paths. The `scanning <folder> ...` line shows
+   a spinner while scanning, then settles into an `i` info line; print
+   `found N video file(s), probing ...`.
+4. For each file (sequentially, with a spinner): apply the `--size` filter
+   (files below the threshold are skipped before probing), then probe height.
+   - height ≤ threshold (720, or 1080 with `--fullhd`) → mark skipped.
+   - height > threshold → add to queue.
+5. If the queue is empty, print `no qualified video files found` and exit 0 —
+   before the interactive step, so it applies with or without `-i`.
+6. With `-i` / `--interactive`, let the user pick which queued videos to
+   process; quitting here processes nothing.
+7. Measure free VRAM once (NVENC only, via `nvidia-smi`) so each file's
+   lookahead can be walked down to fit the surface pool (§6.5.4).
+8. Process the queue sequentially. For each job:
+   - convert with a progress bar (rate-adaptive ETA); on NVENC failure, retry
+     once with `libx265`;
+   - verify output (clean full decode; the size check is skipped with `--keep`);
+   - if verify ok → mark done and delete the original (retained with `--keep`);
+     otherwise keep the original and mark failed with reasons. With `--debug`,
+     the failure reason is printed prefixed by the filename.
+9. Print summary: converted / skipped / failed counts, list failures.
+10. Exit code: 0 if no failures, 1 if any job failed.
 
 `run.js` receives all side-effectful collaborators (`spawn`, `readdir`,
 `stat`, `unlink`, `ui`) as an options object, so integration-style unit tests
@@ -348,7 +377,7 @@ can inject fakes for the whole pipeline.
 ```
 CLI args/env ──► cli.js ──► config
                               │
-folder ──► scanner.js ──► [mp4 paths]
+folder ──► scanner.js ──► [mp4/mkv paths]
                               │
               probe.js (ffprobe) ──► Analysis (streams, duration)
                               │

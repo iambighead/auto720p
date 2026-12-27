@@ -73,7 +73,7 @@ node src/index.js --folder /path/to/videos --ffmpeg /usr/bin/ffmpeg --ffprobe /u
 | `-i, --interactive` | —             | no       | —          | After scanning, pick which queued videos to process |
 | `-k, --keep`    | —                 | no       | —          | Keep the original files after conversion (skips the size check; originals are always retained) |
 | `-fhd, --fullhd` | —                | no       | —          | Only queue videos taller than 1080p and transcode them to 1080p instead of 720p |
-| `-d, --debug`   | —                 | no       | —          | Print the full ffmpeg command for each conversion |
+| `-d, --debug`   | —                 | no       | —          | Print the full ffmpeg command per attempt, plus active-switch notices, failure reasons, and free-VRAM/lookahead details |
 | `-v, --version` | —                 | no       | —          | Show the version and exit |
 | `-h, --help`    | —                 | no       | —          | Show help |
 
@@ -113,7 +113,7 @@ cursor to opt items out.
 
 ```console
 $ node src/index.js --folder ~/Videos
-auto720p v0.0.1
+auto720p v0.0.2
 i scanning /home/you/Videos for video files...
 i found 3 video file(s), probing ...
 √ clip-a.mp4 1080p / 129.5KB
