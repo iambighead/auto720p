@@ -128,13 +128,11 @@ test('spinnerToInfo stops the spinner and prints an info line', () => {
 test('status lines use icons per state', () => {
   const stream = fakeStream();
   const ui = createUi({ stream, isTTY: false, colorEnabled: false });
-  ui.status('a.mp4', 'done', 'out');
   ui.status('b.mp4', 'failed', 'err');
-  ui.status('c.mp4', 'skipped', '480p');
+  ui.status('d.mp4', 'mystery', 'x'); // unknown state falls back to the dim dot
   const out = stream.written.join('');
-  assert.ok(out.includes('✓ a.mp4 out'));
   assert.ok(out.includes('✗ b.mp4 err'));
-  assert.ok(out.includes('– c.mp4 480p'));
+  assert.ok(out.includes('· d.mp4 x'));
 });
 
 test('status queued uses green checkmark, plain uses uncolored period', () => {

@@ -112,12 +112,10 @@ export function createUi({
       writeLine('');
     },
 
-    /** Per-file result line. state: done | failed | skipped | queued | plain */
+    /** Per-file scan line. state: failed | queued | plain */
     status(label, state, detail = '') {
       const map = {
-        done: ['green', '✓'],
         failed: ['red', '✗'],
-        skipped: ['yellow', '–'],
         queued: ['green', '√'],
         plain: [null, '.'],
       };
