@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { EventEmitter } from 'node:events';
 import assert from 'node:assert/strict';
 import { verifyOutput } from '../src/verifier.js';
 import { createFakeSpawn } from './helpers/fake-spawn.js';
@@ -92,4 +93,25 @@ test('verifyOutput runs decode check with correct argv', async () => {
   const { cmd, args } = spawn.calls[0];
   assert.equal(cmd, '/usr/bin/ffmpeg');
   assert.deepEqual(args, ['-v', 'error', '-i', 'out.mp4', '-f', 'null', '-']);
+});
+
+test('verifyOutput reports the decode child via onChild', async () => {
+  // A custom spawn whose child we hold a reference to, so we can assert
+  // onChild receives that exact child (the one a signal would need to kill).
+  const child = new EventEmitter();
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  child.stdout.resume = () => {};
+  const spawn = () => {
+    queueMicrotask(() => child.emit('close', 0));
+    return child;
+  };
+  const reported = [];
+  await verifyOutput('in.mp4', 'out.mp4', {
+    spawn,
+    stat: statFactory(1000, 500),
+    onChild: (c) => reported.push(c),
+  });
+  assert.equal(reported.length, 1, 'onChild called once');
+  assert.equal(reported[0], child, 'onChild received the spawned decode child');
 });

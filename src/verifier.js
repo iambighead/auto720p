@@ -9,16 +9,20 @@ import { tail } from './util.js';
  *     requireSmaller is false (e.g. --keep, where originals are retained
  *     regardless of the output size).
  * Returns { ok, reasons }. spawn and stat are injectable for tests.
+ * `onChild` receives the decode child as soon as it is spawned so the caller
+ * can track it (e.g. to kill it on an interrupting signal instead of leaving
+ * it orphaned).
  */
 export async function verifyOutput(input, output, {
   ffmpegPath = 'ffmpeg',
   spawn: spawnFn = spawn,
   stat = fs.stat,
   requireSmaller = true,
+  onChild = () => {},
 } = {}) {
   const reasons = [];
 
-  const decode = await runDecodeCheck(spawnFn, ffmpegPath, output);
+  const decode = await runDecodeCheck(spawnFn, ffmpegPath, output, onChild);
   if (decode !== null) reasons.push(decode);
 
   if (requireSmaller) {
@@ -35,9 +39,10 @@ export async function verifyOutput(input, output, {
   return { ok: reasons.length === 0, reasons };
 }
 
-function runDecodeCheck(spawnFn, ffmpegPath, output) {
+function runDecodeCheck(spawnFn, ffmpegPath, output, onChild) {
   return new Promise((resolve) => {
     const child = spawnFn(ffmpegPath, ['-v', 'error', '-i', output, '-f', 'null', '-']);
+    onChild(child);
     let stderr = '';
     child.stdout?.resume?.();
     child.stderr.on('data', (d) => { stderr += d; });

@@ -261,6 +261,10 @@ export async function run(config, deps = {}) {
             ffmpegPath: ffmpeg,
             spawn,
             stat,
+            // Track the decode child so an interrupting signal kills it instead
+            // of leaving it orphaned (currentChild still points at the finished
+            // conversion child until this replaces it).
+            onChild: (child) => { currentChild = child; },
             // With --keep the original is retained, so the size check is moot.
             requireSmaller: !config.keep,
           });

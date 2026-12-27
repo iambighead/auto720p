@@ -1129,11 +1129,12 @@ test('run: a signal during conversion removes the partial output and exits 130',
   });
 });
 
-test('run: a signal during verification preserves the output and asks for a manual check', async () => {
+test('run: a signal during verification preserves the output, kills the decode child, and asks for a manual check', async () => {
   await withSignalInterception(async ({ captured, state }) => {
     const ui = fakeUi();
     const output = '/v/big.mp4.265.mp4';
     let fired = false;
+    const killedWith = []; // signals the decode child was killed with
     // Decode-check child: fire the captured signal handler once, while the
     // output is complete (outputComplete true), then pass the check.
     const spawn = function (cmd, args) {
@@ -1141,8 +1142,12 @@ test('run: a signal during verification preserves the output and asks for a manu
       child.stdout = new EventEmitter();
       child.stderr = new EventEmitter();
       child.stdout.resume = () => {};
-      child.kill = () => true;
       const joined = args.join(' ');
+      const isDecode = joined.includes('-f null');
+      // Only the decode child records kills, so the assertion below proves the
+      // signal handler killed the live decode child (not the stale conversion
+      // child it would otherwise still point at).
+      child.kill = (sig) => { if (isDecode) killedWith.push(sig); return true; };
       queueMicrotask(() => {
         if (joined.includes('--query-gpu=memory.free')) { child.emit('close', 1); return; }
         if (joined.includes('-show_entries')) {
@@ -1154,7 +1159,7 @@ test('run: a signal during verification preserves the output and asks for a manu
           child.emit('close', 0);
           return;
         }
-        if (joined.includes('-f null')) {
+        if (isDecode) {
           if (!fired && captured.length > 0) {
             fired = true;
             captured[0](); // fire the SIGINT handler during verification
@@ -1183,6 +1188,7 @@ test('run: a signal during verification preserves the output and asks for a manu
       state.written.some((w) => w.includes('manual check required') && w.includes(output)),
       'a manual-check notice was printed',
     );
+    assert.deepEqual(killedWith, ['SIGKILL'], 'the live decode child was killed, not orphaned');
     assert.deepEqual(state.exited, [130], 'exited with 130');
   });
 });
