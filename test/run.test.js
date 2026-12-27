@@ -698,3 +698,52 @@ test('run without --debug prints no debug lines', async () => {
   const debugLines = ui.events.filter((e) => e[0] === 'debug');
   assert.equal(debugLines.length, 0);
 });
+
+test('run --debug prints the NVENC failure reason prefixed with the filename', async () => {
+  const ui = fakeUi();
+  // NVENC fails, libx265 retry succeeds.
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 }, nvencConvertFails: true });
+  const result = await run({ ...config, debug: true }, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  assert.equal(result.converted, 1, 'the libx265 retry succeeds');
+  const nvencLine = ui.events.find((e) => e[0] === 'debug' && e[1].includes('NVENC failed'));
+  assert.ok(nvencLine, 'expected an NVENC failure debug line');
+  assert.match(nvencLine[1], /^big\.mp4: NVENC failed:/, 'prefixed with the filename');
+  assert.match(nvencLine[1], /encode error/, 'includes the encoder error reason');
+});
+
+test('run --debug prints the failure reason when verification fails', async () => {
+  const ui = fakeUi();
+  // Conversion succeeds but the decode check fails.
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 }, decodeOk: false });
+  const result = await run({ ...config, debug: true }, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  assert.equal(result.failed, 1);
+  const failLine = ui.events.find((e) => e[0] === 'debug' && e[1].includes('verification failed'));
+  assert.ok(failLine, 'expected a verification-failure debug line');
+  assert.match(failLine[1], /^big\.mp4: /, 'prefixed with the filename');
+});
+
+test('run without --debug prints no failure debug lines', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 }, convertOk: false });
+  await run(config, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  const debugLines = ui.events.filter((e) => e[0] === 'debug');
+  assert.equal(debugLines.length, 0, 'no debug lines without --debug');
+});

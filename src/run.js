@@ -179,6 +179,8 @@ export async function run(config, deps = {}) {
           if (encoder !== 'hevc_nvenc') throw err;
           ui.progressDone();
           ui.info(`${name}: NVENC failed, retrying with libx265`);
+          // With --debug, surface the encoder's error so the failure is diagnosable.
+          if (config.debug) ui.debug(`${name}: NVENC failed: ${err.message}`);
           etaTracker.reset();
           await convertTo720p(file, output, {
             ffmpegPath: ffmpeg,
@@ -219,7 +221,9 @@ export async function run(config, deps = {}) {
         ui.result(jobNum, totalJobs, true, resultLabelFor(file, root), formatSizeDetail(analysis.sizeBytes, newSize, ui.color));
         return { output };
       } catch (err) {
-        // Failure: keep the line, showing the original size only.
+        // Failure: keep the line, showing the original size only. With --debug,
+        // report the reason (prefixed with the filename) for context.
+        if (config.debug) ui.debug(`${name}: ${err.message}`);
         ui.result(jobNum, totalJobs, false, resultLabelFor(file, root), formatSizeDetail(analysis.sizeBytes, null, ui.color));
         throw err;
       } finally {
