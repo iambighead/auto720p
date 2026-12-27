@@ -65,9 +65,9 @@ export async function run(config, deps = {}) {
     if (config.fullHd) {
       ui.info(`selecting > ${heightThreshold}p video and transcode to ${heightThreshold}p (--fullhd)`);
     }
-    ui.info(`scanning ${folder} for mp4 files...`);
+    ui.info(`scanning ${folder} for video files...`);
     const files = await scanMp4Files(folder, { readdir, exclude: config.exclude ?? [] });
-    ui.info(`found ${files.length} mp4 file(s), encoder: ${encoder}`);
+    ui.info(`found ${files.length} video file(s), encoder: ${encoder}`);
     if (config.minSize) {
       ui.info(`files below ${formatBytes(config.minSize)} are ignored (--size)`);
     }

@@ -2,9 +2,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 /**
- * Recursively collect .mp4 files under root.
- * - case-insensitive .mp4 match
- * - skips files already ending in .265.mp4 (idempotent re-runs)
+ * Recursively collect .mp4 and .mkv files under root.
+ * - case-insensitive .mp4 / .mkv match
+ * - skips files already ending in .265.mp4 (idempotent re-runs; the converted
+ *   output is always .265.mp4 regardless of the source extension)
  * - skips symlinks (files and directories) to avoid loops
  * - skips directories listed in `exclude` (and anything beneath them);
  *   exclude entries may be absolute or relative to the current folder
@@ -36,7 +37,8 @@ export async function scanMp4Files(root, { readdir = fs.readdir, exclude = [] } 
         await walk(full);
       } else if (entry.isFile()) {
         const lower = entry.name.toLowerCase();
-        if (lower.endsWith('.mp4') && !lower.endsWith('.265.mp4')) {
+        const isVideo = lower.endsWith('.mp4') || lower.endsWith('.mkv');
+        if (isVideo && !lower.endsWith('.265.mp4')) {
           results.push(full);
         }
       }

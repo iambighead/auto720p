@@ -118,7 +118,7 @@ test/
 
 - `scanMp4Files(root, { readdir })` → sorted array of absolute file paths.
 - Recursive via `readdir(dir, { withFileTypes: true })`; recurses into
-  directories, collects entries whose name ends with `.mp4`
+  directories, collects entries whose name ends with `.mp4` or `.mkv`
   (case-insensitive).
 - `readdir` is injectable for tests; default is `fs.promises.readdir`.
 - Symlinked directories are not followed (avoids loops); symlinked files are

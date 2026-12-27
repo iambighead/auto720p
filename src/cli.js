@@ -11,13 +11,13 @@ export class CliError extends Error {
   }
 }
 
-export const USAGE = `auto720p — re-encode MP4 videos above 720p to H.265
+export const USAGE = `auto720p — re-encode MP4/MKV videos above 720p to H.265
 
 Usage:
   auto720p --folder <path> [--ffmpeg <path>] [--ffprobe <path>] [--exclude <dir>] [-s <size>] [-i] [-k] [-fhd]
 
 Parameters:
-  -f, --folder    Root folder to scan recursively for .mp4 files (required)
+  -f, --folder    Root folder to scan recursively for .mp4/.mkv files (required)
       --ffmpeg    Path to ffmpeg binary (default: ffmpeg from PATH)
       --ffprobe   Path to ffprobe binary (default: ffprobe from PATH)
       --exclude   Directory to skip while scanning; repeatable. Absolute or

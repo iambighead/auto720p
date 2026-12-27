@@ -2,7 +2,7 @@
 
 [![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE)
 
-Scan a folder tree for MP4 videos, re-encode anything taller than 720p down to
+Scan a folder tree for MP4/MKV videos, re-encode anything taller than 720p down to
 720p using **H.265 video + MP3 audio**, verify the result, and delete the
 original only when the converted file is proven intact and smaller.
 
@@ -12,7 +12,7 @@ for deployment. Zero runtime dependencies.
 
 ## How it works
 
-1. Recursively scan `--folder` for `*.mp4` files.
+1. Recursively scan `--folder` for `*.mp4` and `*.mkv` files.
 2. Probe each file with `ffprobe`. Files **≤ 720p** are skipped; files
    **> 720p** are queued.
 3. Process the queue **one video at a time**:
@@ -109,8 +109,8 @@ cursor to opt items out.
 ```console
 $ node src/index.js --folder ~/Videos
 auto720p v0.0.1
-i scanning /home/you/Videos for mp4 files...
-i found 3 mp4 file(s), encoder: hevc_nvenc
+i scanning /home/you/Videos for video files...
+i found 3 video file(s), encoder: hevc_nvenc
 √ clip-a.mp4 1080p / 129.5KB
 . clip-b.mp4 480p / 21.8KB
 . clip-c.mp4 720p / 31.6KB
