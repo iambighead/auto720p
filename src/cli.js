@@ -14,7 +14,7 @@ export class CliError extends Error {
 export const USAGE = `auto720p — re-encode MP4/MKV videos above 720p to H.265
 
 Usage:
-  auto720p --folder <path> [--ffmpeg <path>] [--ffprobe <path>] [--exclude <dir>] [-s <size>] [-i] [-k] [-fhd]
+  auto720p --folder <path> [--ffmpeg <path>] [--ffprobe <path>] [--exclude <dir>] [-s <size>] [-i] [-k] [-fhd] [-d]
 
 Parameters:
   -f, --folder    Root folder to scan recursively for .mp4/.mkv files (required)
@@ -31,6 +31,7 @@ Parameters:
   -fhd, --fullhd
                   Only queue videos taller than 1080p and transcode them to
                   1080p instead of 720p
+  -d, --debug     Print the full ffmpeg command for each conversion
   -v, --version   Show the version and exit
   -h, --help      Show this help
 
@@ -59,6 +60,7 @@ export function parseCliArgs(argv, env = {}, cwd = process.cwd()) {
         interactive: { type: 'boolean', short: 'i' },
         keep: { type: 'boolean', short: 'k' },
         fullhd: { type: 'boolean' },
+        debug: { type: 'boolean', short: 'd' },
         version: { type: 'boolean', short: 'v' },
         help: { type: 'boolean', short: 'h' },
       },
@@ -95,6 +97,7 @@ export function parseCliArgs(argv, env = {}, cwd = process.cwd()) {
     interactive: Boolean(values.interactive),
     keep: Boolean(values.keep),
     fullHd: Boolean(values.fullhd),
+    debug: Boolean(values.debug),
   };
 }
 

@@ -11,6 +11,7 @@ function fakeUi() {
     events,
     title: (t) => events.push(['title', t]),
     info: (t) => events.push(['info', t]),
+    debug: (t) => events.push(['debug', t]),
     result: (num, total, ok, label, detail) => events.push(['result', num, total, ok, label, detail]),
     startSpinner: (t) => events.push(['spin-start', t]),
     updateSpinner: (t) => events.push(['spin-update', t]),
@@ -666,4 +667,34 @@ test('run without --fullhd does not print the fullhd info line', async () => {
   });
   const notice = ui.events.find((e) => e[0] === 'info' && e[1].includes('selecting > 1080p'));
   assert.equal(notice, undefined);
+});
+
+test('run --debug prints the full ffmpeg command', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 } });
+  await run({ ...config, debug: true }, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  const debugLines = ui.events.filter((e) => e[0] === 'debug');
+  assert.ok(debugLines.length >= 1, 'expected at least one debug line');
+  assert.ok(debugLines[0][1].startsWith('ffmpeg '), 'debug line is the ffmpeg command');
+  assert.ok(debugLines[0][1].includes('hevc_nvenc'), 'debug line includes the encoder');
+});
+
+test('run without --debug prints no debug lines', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 } });
+  await run(config, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  const debugLines = ui.events.filter((e) => e[0] === 'debug');
+  assert.equal(debugLines.length, 0);
 });

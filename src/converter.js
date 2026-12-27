@@ -22,6 +22,7 @@ export async function convertTo720p(input, output, {
   spawn: spawnFn = spawn,
   onProgress = () => {},
   onChild = () => {},
+  onCommand = () => {},
 } = {}) {
   const args = [
     '-y',
@@ -29,6 +30,8 @@ export async function convertTo720p(input, output, {
     '-progress', 'pipe:1',
     '-nostats',
   ];
+  // Report the full command (for --debug) before spawning.
+  onCommand([ffmpegPath, ...args].join(' '));
 
   // ffmpeg out_time_ms is in microseconds; durationMs is in milliseconds.
   const totalUs = (analysis?.durationMs ?? 0) * 1000;

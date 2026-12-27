@@ -37,6 +37,14 @@ test('colors enabled on TTY', () => {
   assert.ok(stream.written.join('').includes('\x1b[36m'));
 });
 
+test('debug prints a "d" marker line', () => {
+  const stream = fakeStream();
+  stream.isTTY = false;
+  const ui = createUi({ stream, isTTY: false, colorEnabled: false });
+  ui.debug('the command');
+  assert.equal(stream.written.join(''), 'd the command\n');
+});
+
 test('title is followed by a blank line', () => {
   const stream = fakeStream();
   stream.isTTY = false;

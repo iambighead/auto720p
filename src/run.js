@@ -48,6 +48,8 @@ export async function run(config, deps = {}) {
   // Queue videos taller than this and transcode down to it: 720p by default,
   // 1080p with --fullhd.
   const heightThreshold = config.fullHd ? 1080 : 720;
+  // With --debug, report the full ffmpeg command for each conversion attempt.
+  const reportCommand = (cmd) => { if (config.debug) ui.debug(cmd); };
 
   // Track the conversion in flight so an interrupting signal (Ctrl+C / TERM)
   // can remove the half-written output before we exit.
@@ -171,6 +173,7 @@ export async function run(config, deps = {}) {
             spawn,
             onProgress: reportProgress,
             onChild: (child) => { currentChild = child; },
+            onCommand: reportCommand,
           });
         } catch (err) {
           if (encoder !== 'hevc_nvenc') throw err;
@@ -185,6 +188,7 @@ export async function run(config, deps = {}) {
             spawn,
             onProgress: reportProgress,
             onChild: (child) => { currentChild = child; },
+            onCommand: reportCommand,
           });
         }
         ui.progressDone();

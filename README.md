@@ -69,6 +69,7 @@ node src/index.js --folder /path/to/videos --ffmpeg /usr/bin/ffmpeg --ffprobe /u
 | `-i, --interactive` | —             | no       | —          | After scanning, pick which queued videos to process |
 | `-k, --keep`    | —                 | no       | —          | Keep the original files after conversion (skips the size check; originals are always retained) |
 | `-fhd, --fullhd` | —                | no       | —          | Only queue videos taller than 1080p and transcode them to 1080p instead of 720p |
+| `-d, --debug`   | —                 | no       | —          | Print the full ffmpeg command for each conversion |
 | `-v, --version` | —                 | no       | —          | Show the version and exit |
 | `-h, --help`    | —                 | no       | —          | Show help |
 

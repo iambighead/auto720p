@@ -100,6 +100,11 @@ export function createUi({
       writeLine(`${c('cyan', 'i')} ${text}`);
     },
 
+    /** Debug line: same style as info but with a "d" marker (used by --debug). */
+    debug(text) {
+      writeLine(`${c('cyan', 'd')} ${text}`);
+    },
+
     /** Standalone title line (no "i" prefix), e.g. the program name.
      *  Followed by a blank line so the header is visually separated. */
     title(text) {

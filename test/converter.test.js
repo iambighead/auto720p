@@ -91,3 +91,20 @@ test('convertTo720p passes the spawned child to onChild', async () => {
   assert.ok(children[0], 'onChild received the spawned child');
   assert.ok(children[0].stdout, 'child exposes stdout');
 });
+
+test('convertTo720p reports the full command via onCommand', async () => {
+  const spawn = createFakeSpawn({ code: 0 });
+  const commands = [];
+  await convertTo720p('in.mp4', 'out.mp4.265.mp4', {
+    ffmpegPath: '/usr/bin/ffmpeg',
+    analysis,
+    encoder: 'hevc_nvenc',
+    spawn,
+    onCommand: (cmd) => commands.push(cmd),
+  });
+  assert.equal(commands.length, 1, 'onCommand called once per conversion');
+  assert.ok(commands[0].startsWith('/usr/bin/ffmpeg '), 'command starts with the ffmpeg path');
+  assert.ok(commands[0].includes('hevc_nvenc'), 'command includes the encoder');
+  assert.ok(commands[0].includes('out.mp4.265.mp4'), 'command includes the output path');
+  assert.ok(commands[0].endsWith('-nostats'), 'command ends with the progress flags');
+});

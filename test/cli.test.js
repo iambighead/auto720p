@@ -98,6 +98,12 @@ test('parseCliArgs parses -fhd / --fullhd', () => {
   assert.equal(parseCliArgs(['--folder', '/v'], {}).fullHd, false);
 });
 
+test('parseCliArgs parses -d / --debug', () => {
+  assert.equal(parseCliArgs(['--folder', '/v', '-d'], {}).debug, true);
+  assert.equal(parseCliArgs(['--folder', '/v', '--debug'], {}).debug, true);
+  assert.equal(parseCliArgs(['--folder', '/v'], {}).debug, false);
+});
+
 test('parseCliArgs -fhd does not collide with -f (--folder)', () => {
   const cfg = parseCliArgs(['-fhd', '-f', '/videos'], {});
   assert.equal(cfg.folder, '/videos');
@@ -134,6 +140,7 @@ test('USAGE mentions all parameters', () => {
   assert.match(USAGE, /--interactive/);
   assert.match(USAGE, /--keep/);
   assert.match(USAGE, /--fullhd/);
+  assert.match(USAGE, /--debug/);
   assert.match(USAGE, /--version/);
 });
 
