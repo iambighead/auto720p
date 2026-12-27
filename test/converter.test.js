@@ -197,3 +197,63 @@ test('convertTo720p does not time out when the encode finishes within budget', a
   // Generous timeout; the fake child closes immediately.
   await convertTo720p('in.mp4', 'out.mp4', { analysis, spawn, timeoutMs: 10_000 });
 });
+
+test('convertTo720p times out at 3x the play time measured in milliseconds', async () => {
+  // durationMs=50 -> a 150ms budget. The rejection message reports the budget
+  // in seconds ("after 0s"). A us/ms unit mix-up would give a 150s (or clamped)
+  // budget that never rejects within the 500ms window, so this pins the unit.
+  const spawn = createFakeSpawn({ hang: true });
+  const pending = convertTo720p('in.mp4', 'out.mp4', {
+    analysis: { ...analysis, durationMs: 50 },
+    spawn,
+  });
+  let guard;
+  const outcome = await Promise.race([
+    pending.then(() => 'resolved', (err) => err.message),
+    new Promise((r) => { guard = setTimeout(() => r('still pending'), 500); }),
+  ]);
+  clearTimeout(guard);
+  assert.match(outcome, /timed out for in\.mp4 after 0s/);
+});
+
+test('convertTo720p does not instantly time out a realistic 14-minute video (3x must be in ms, not us)', async () => {
+  // Regression: the user's file was ~14 min (849318 ms). The timeout was once
+  // computed as durationMs*3000 (microseconds treated as milliseconds), giving
+  // 2547954000 ms, which overflowed the 32-bit setTimeout cap and was clamped
+  // to 1 ms, killing the encode instantly. Now it is durationMs*3 ms (~42 min).
+  const spawn = createFakeSpawn({ hang: true });
+  let child;
+  const pending = convertTo720p('in.mp4', 'out.mp4', {
+    analysis: { ...analysis, durationMs: 849_318 },
+    spawn,
+    onChild: (c) => { child = c; },
+  });
+  const outcome = await Promise.race([
+    pending.then(() => 'resolved', (err) => `rejected: ${err.message}`),
+    new Promise((r) => setTimeout(() => r('pending'), 100)),
+  ]);
+  assert.equal(outcome, 'pending', 'a 14-min video must not time out instantly');
+  child.emit('close', 0);
+  await pending;
+});
+
+test('convertTo720p clamps a huge 3x budget to the setTimeout max instead of collapsing to 1ms', async () => {
+  // ~9.8 days of media time: 3x overflows 2^31-1 ms, which Node would clamp
+  // to 1 ms and kill the child instantly. The clamp must keep it pending.
+  const spawn = createFakeSpawn({ hang: true });
+  let child;
+  const pending = convertTo720p('in.mp4', 'out.mp4', {
+    analysis: { ...analysis, durationMs: 849_318_000 },
+    spawn,
+    onChild: (c) => { child = c; },
+  });
+  const outcome = await Promise.race([
+    pending.then(() => 'resolved', (err) => `rejected: ${err.message}`),
+    new Promise((r) => setTimeout(() => r('pending'), 100)),
+  ]);
+  assert.equal(outcome, 'pending', 'a huge budget must not fire immediately');
+  // Clean up: close the child so the internal timer is cleared and the promise
+  // settles, leaving no dangling timer to hold the event loop open.
+  child.emit('close', 0);
+  await pending;
+});

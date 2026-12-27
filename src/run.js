@@ -267,8 +267,7 @@ export async function run(config, deps = {}) {
             onChild: (child) => { currentChild = child; },
             // With --keep the original is retained, so the size check is moot.
             requireSmaller: !config.keep,
-            // Bound the decode check by the source's play time (3x), same rule
-            // as the encode.
+            // Bound the decode check by the source's play time (1x), per spec.
             durationMs: analysis.durationMs,
           });
         } finally {

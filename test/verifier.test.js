@@ -130,3 +130,25 @@ test('verifyOutput kills the decode child and reports timeout when it exceeds th
   assert.ok(verdict.reasons.some((r) => /decode check timed out after 0s/.test(r)));
   assert.equal(children[0].killed, 'SIGKILL', 'the stuck decode child is killed');
 });
+
+test('verifyOutput clamps a huge play-time budget to the setTimeout max instead of collapsing to 1ms', async () => {
+  // ~25 days of media time: 1x still overflows 2^31-1 ms, which Node would
+  // clamp to 1 ms and fail the check instantly. The clamp must keep it pending.
+  const spawn = createFakeSpawn({ hang: true });
+  let child;
+  const pending = verifyOutput('in.mp4', 'out.mp4', {
+    spawn,
+    stat: statFactory(1000, 500),
+    durationMs: 2_200_000_000,
+    onChild: (c) => { child = c; },
+  });
+  const outcome = await Promise.race([
+    pending.then((v) => `resolved: ${v.ok}`, (err) => `rejected: ${err.message}`),
+    new Promise((r) => setTimeout(() => r('pending'), 100)),
+  ]);
+  assert.equal(outcome, 'pending', 'a huge budget must not fire immediately');
+  // Clean up: close the child so the internal timer is cleared and the promise
+  // settles, leaving no dangling timer to hold the event loop open.
+  child.emit('close', 0);
+  await pending;
+});

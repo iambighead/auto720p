@@ -11,6 +11,10 @@ const MAX_STDERR_CHARS = 8192;
 // whole queue. Used when the duration is unknown and no multiple can be derived.
 const UNKNOWN_DURATION_TIMEOUT_MS = 6 * 60 * 60 * 1000; // 6 hours
 
+// Node's setTimeout caps delays at 2^31-1 ms (~24.8 days) and silently clamps
+// anything larger to 1 ms, killing the child instantly. Clamp to the max.
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
 /**
  * Output path for a converted file: original name + ".265.mp4".
  * e.g. movie.mp4 -> movie.mp4.265.mp4
@@ -50,9 +54,14 @@ export async function convertTo720p(input, output, {
 
   // ffmpeg out_time_ms is in microseconds; durationMs is in milliseconds.
   const totalUs = (analysis?.durationMs ?? 0) * 1000;
-  // Give the encode 3x the source's play time; fall back to a fixed generous
-  // cap when the duration is unknown (durationMs 0). Tests can override.
-  const timeoutMs = timeoutOverride ?? (totalUs > 0 ? totalUs * 3 : UNKNOWN_DURATION_TIMEOUT_MS);
+  // Give the encode 3x the source's play time (durationMs is milliseconds, the
+  // unit setTimeout wants); fall back to a fixed generous cap when the duration
+  // is unknown (durationMs 0). Tests can override.
+  const durationMs = analysis?.durationMs ?? 0;
+  const timeoutMs = Math.min(
+    timeoutOverride ?? (durationMs > 0 ? durationMs * 3 : UNKNOWN_DURATION_TIMEOUT_MS),
+    MAX_TIMEOUT_MS,
+  );
   let lastFraction = 0;
   let lastIndeterminateUs = -1;
 

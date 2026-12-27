@@ -5,6 +5,10 @@ import { tail } from './util.js';
 // Fallback decode-check budget when the source duration is unknown.
 const UNKNOWN_DURATION_TIMEOUT_MS = 6 * 60 * 60 * 1000; // 6 hours
 
+// Node's setTimeout caps delays at 2^31-1 ms (~24.8 days) and silently clamps
+// anything larger to 1 ms, failing the check instantly. Clamp to the max.
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
 /**
  * Verify a converted output file:
  *  1. integrity/playability — full decode with ffmpeg, no errors allowed
@@ -50,10 +54,13 @@ function runDecodeCheck(spawnFn, ffmpegPath, output, onChild, durationMs, timeou
     onChild(child);
     let stderr = '';
     let settled = false;
-    // The decode check is a full pass over the video, so give it the same
-    // budget as the encode (3x play time); fall back to a fixed cap when the
+    // The decode check is a full pass over the video, so give it the source's
+    // play time as its budget (per spec); fall back to a fixed cap when the
     // duration is unknown. Tests can override.
-    const timeoutMs = timeoutOverride ?? (durationMs > 0 ? durationMs * 3 : UNKNOWN_DURATION_TIMEOUT_MS);
+    const timeoutMs = Math.min(
+      timeoutOverride ?? (durationMs > 0 ? durationMs : UNKNOWN_DURATION_TIMEOUT_MS),
+      MAX_TIMEOUT_MS,
+    );
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
