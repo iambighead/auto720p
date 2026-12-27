@@ -112,6 +112,13 @@ export async function run(config, deps = {}) {
       queuedJobs.push({ file, analysis });
     }
 
+    // Nothing above the 720p threshold (or everything filtered out): report and
+    // exit before the interactive step, so it applies with or without -i.
+    if (queuedJobs.length === 0) {
+      ui.info('no qualified video files found');
+      return { converted: 0, skipped, failed: 0, failures: [] };
+    }
+
     // Optional interactive selection: the user toggles which videos to process.
     let jobsToProcess = queuedJobs;
     if (config.interactive) {

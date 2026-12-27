@@ -358,6 +358,70 @@ test('run interactive quits without processing when the selection is null', asyn
   assert.deepEqual(unlinked, [], 'nothing should be processed or deleted after quitting');
 });
 
+test('run exits with a notice when no file is above 720p', async () => {
+  const ui = fakeUi();
+  const unlinked = [];
+  const spawn = createRunSpawn({ heights: { 'small.mp4': 480 } });
+
+  const result = await run(config, {
+    readdir: fakeReaddir(['/v/small.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async (p) => { unlinked.push(p); },
+    ui,
+  });
+
+  assert.equal(result.converted, 0);
+  assert.equal(result.failed, 0);
+  assert.equal(result.skipped, 1);
+  assert.deepEqual(unlinked, []);
+  const notice = ui.events.find((e) => e[0] === 'info' && e[1] === 'no qualified video files found');
+  assert.ok(notice, 'expected the no-qualified-files notice');
+  // No conversion or summary should run after the notice.
+  assert.ok(!ui.events.some((e) => e[0] === 'summary'), 'no summary after the notice');
+  assert.ok(!ui.events.some((e) => e[0] === 'progress'), 'no progress after the notice');
+});
+
+test('run exits with a notice when the folder has no mp4 files', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn();
+
+  const result = await run(config, {
+    readdir: fakeReaddir([]),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+
+  assert.equal(result.converted, 0);
+  assert.equal(result.failed, 0);
+  assert.equal(result.skipped, 0);
+  const notice = ui.events.find((e) => e[0] === 'info' && e[1] === 'no qualified video files found');
+  assert.ok(notice, 'expected the no-qualified-files notice');
+});
+
+test('run exits with a notice before interactive when the queue is empty', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'small.mp4': 480 } });
+  let selectionCalled = false;
+
+  const result = await run({ ...config, interactive: true }, {
+    readdir: fakeReaddir(['/v/small.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+    selectFromQueue: async () => { selectionCalled = true; return []; },
+  });
+
+  assert.equal(result.converted, 0);
+  assert.equal(result.failed, 0);
+  assert.equal(selectionCalled, false, 'interactive selection must not run on an empty queue');
+  const notice = ui.events.find((e) => e[0] === 'info' && e[1] === 'no qualified video files found');
+  assert.ok(notice, 'expected the no-qualified-files notice');
+});
+
 const GB = 1024 ** 3;
 
 test('run --size skips files below the threshold before probing', async () => {
