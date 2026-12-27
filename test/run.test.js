@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import { EventEmitter } from 'node:events';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { run } from '../src/run.js';
 import { chooseLookahead } from '../src/vram.js';
@@ -1028,4 +1029,160 @@ test('run without --debug prints no failure debug lines', async () => {
   });
   const debugLines = ui.events.filter((e) => e[0] === 'debug');
   assert.equal(debugLines.length, 0, 'no debug lines without --debug');
+});
+
+/**
+ * run() registers its interrupt cleanup on the real SIGINT/SIGTERM with the
+ * real process.exit / fs.unlinkSync / process.stdout.write, so these tests
+ * intercept those globals and capture the handler via process.on. The handler
+ * is fired from inside the fake spawn at the chosen pipeline stage; the
+ * intercepted exit only records the code (it does not throw), so run() keeps
+ * going and the test can assert on the cleanup's side effects. Everything is
+ * restored in a finally so a leaked handler or stub can never affect another
+ * test.
+ */
+function withSignalInterception(body) {
+  const captured = [];
+  const state = { unlinked: [], written: [], exited: [] };
+  const origOn = process.on;
+  const origOff = process.off;
+  const origExit = process.exit;
+  const origUnlinkSync = fs.unlinkSync;
+  const origWrite = process.stdout.write;
+
+  process.on = function (sig, listener) {
+    if (sig === 'SIGINT' || sig === 'SIGTERM') captured.push(listener);
+    return origOn.call(this, sig, listener);
+  };
+  process.off = function (sig, listener) {
+    const i = captured.indexOf(listener);
+    if (i !== -1) captured.splice(i, 1);
+    return origOff.call(this, sig, listener);
+  };
+  process.exit = (code) => { state.exited.push(code); };
+  fs.unlinkSync = (p) => { state.unlinked.push(p); };
+  process.stdout.write = (chunk) => { state.written.push(String(chunk)); return true; };
+
+  return Promise.resolve()
+    .then(() => body({ captured, state }))
+    .finally(() => {
+      process.on = origOn;
+      process.off = origOff;
+      process.exit = origExit;
+      fs.unlinkSync = origUnlinkSync;
+      process.stdout.write = origWrite;
+    });
+}
+
+test('run: a signal during conversion removes the partial output and exits 130', async () => {
+  await withSignalInterception(async ({ captured, state }) => {
+    const ui = fakeUi();
+    const output = '/v/big.mp4.265.mp4';
+    let fired = false;
+    // Conversion child: fire the captured signal handler once, mid-encode
+    // (currentOutput set, outputComplete still false), then finish normally.
+    const spawn = function (cmd, args) {
+      const child = new EventEmitter();
+      child.stdout = new EventEmitter();
+      child.stderr = new EventEmitter();
+      child.stdout.resume = () => {};
+      child.kill = () => true;
+      const joined = args.join(' ');
+      queueMicrotask(() => {
+        if (joined.includes('--query-gpu=memory.free')) { child.emit('close', 1); return; }
+        if (joined.includes('-show_entries')) {
+          const json = JSON.stringify({
+            streams: [{ index: 0, codec_type: 'video', codec_name: 'h264', width: 1920, height: 1080 }],
+            format: { duration: '10.0', size: '2147483648' },
+          });
+          child.stdout.emit('data', Buffer.from(json));
+          child.emit('close', 0);
+          return;
+        }
+        if (joined.includes('-f null')) { child.emit('close', 0); return; }
+        // conversion
+        if (!fired && captured.length > 0) {
+          fired = true;
+          captured[0](); // fire the SIGINT handler synchronously
+        }
+        child.stdout.emit('data', Buffer.from('out_time_ms=10000000\nprogress=end\n'));
+        child.emit('close', 0);
+      });
+      return child;
+    };
+
+    await run(config, {
+      readdir: fakeReaddir(['/v/big.mp4']),
+      spawn,
+      stat: statFactory(),
+      unlink: async () => {},
+      ui,
+    });
+
+    assert.ok(fired, 'the signal handler was fired during conversion');
+    assert.deepEqual(state.unlinked, [output], 'the partial output was removed');
+    assert.ok(
+      state.written.some((w) => w.includes('removed partial output') && w.includes(output)),
+      'a removal notice was printed',
+    );
+    assert.deepEqual(state.exited, [130], 'exited with 130');
+  });
+});
+
+test('run: a signal during verification preserves the output and asks for a manual check', async () => {
+  await withSignalInterception(async ({ captured, state }) => {
+    const ui = fakeUi();
+    const output = '/v/big.mp4.265.mp4';
+    let fired = false;
+    // Decode-check child: fire the captured signal handler once, while the
+    // output is complete (outputComplete true), then pass the check.
+    const spawn = function (cmd, args) {
+      const child = new EventEmitter();
+      child.stdout = new EventEmitter();
+      child.stderr = new EventEmitter();
+      child.stdout.resume = () => {};
+      child.kill = () => true;
+      const joined = args.join(' ');
+      queueMicrotask(() => {
+        if (joined.includes('--query-gpu=memory.free')) { child.emit('close', 1); return; }
+        if (joined.includes('-show_entries')) {
+          const json = JSON.stringify({
+            streams: [{ index: 0, codec_type: 'video', codec_name: 'h264', width: 1920, height: 1080 }],
+            format: { duration: '10.0', size: '2147483648' },
+          });
+          child.stdout.emit('data', Buffer.from(json));
+          child.emit('close', 0);
+          return;
+        }
+        if (joined.includes('-f null')) {
+          if (!fired && captured.length > 0) {
+            fired = true;
+            captured[0](); // fire the SIGINT handler during verification
+          }
+          child.emit('close', 0);
+          return;
+        }
+        // conversion
+        child.stdout.emit('data', Buffer.from('out_time_ms=10000000\nprogress=end\n'));
+        child.emit('close', 0);
+      });
+      return child;
+    };
+
+    await run(config, {
+      readdir: fakeReaddir(['/v/big.mp4']),
+      spawn,
+      stat: statFactory(),
+      unlink: async () => {},
+      ui,
+    });
+
+    assert.ok(fired, 'the signal handler was fired during verification');
+    assert.deepEqual(state.unlinked, [], 'the complete output was NOT removed');
+    assert.ok(
+      state.written.some((w) => w.includes('manual check required') && w.includes(output)),
+      'a manual-check notice was printed',
+    );
+    assert.deepEqual(state.exited, [130], 'exited with 130');
+  });
 });
