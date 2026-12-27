@@ -162,10 +162,6 @@ export function createUi({
       spinnerTimer = setIntervalFn(draw, 80);
     },
 
-    updateSpinner(text) {
-      spinnerText = text;
-    },
-
     stopSpinner() {
       if (spinnerTimer !== null) {
         clearIntervalFn(spinnerTimer);
@@ -187,11 +183,6 @@ export function createUi({
         spinnerTimer = null;
       }
       this.info(text);
-    },
-
-    /** Render a progress bar string for fraction 0..1. */
-    progressBar(fraction, width = 30) {
-      return renderBar(fraction, width);
     },
 
     /** In-place progress line (TTY) or throttled plain line. */

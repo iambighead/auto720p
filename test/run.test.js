@@ -15,7 +15,6 @@ function fakeUi() {
     debug: (t) => events.push(['debug', t]),
     result: (num, total, ok, label, detail) => events.push(['result', num, total, ok, label, detail]),
     startSpinner: (t) => events.push(['spin-start', t]),
-    updateSpinner: (t) => events.push(['spin-update', t]),
     stopSpinner: () => events.push(['spin-stop']),
     spinnerToInfo: (t) => events.push(['spin-info', t]),
     status: (label, state, detail) => events.push(['status', label, state, detail]),

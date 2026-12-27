@@ -53,20 +53,26 @@ test('title is followed by a blank line', () => {
   assert.equal(stream.written.join(''), 'auto720p v0.0.1\n\n');
 });
 
-test('progressBar renders at 0, 0.5, 1', () => {
-  const ui = createUi({ stream: fakeStream(), isTTY: false, colorEnabled: false });
-  const zero = ui.progressBar(0, 10);
-  const half = ui.progressBar(0.5, 10);
-  const full = ui.progressBar(1, 10);
-  assert.match(zero, /^\[░{10}\]\s+0\.0%$/);
-  assert.match(half, /^\[█{5}░{5}\]\s+50\.0%$/);
-  assert.match(full, /^\[█{10}\]\s+100\.0%$/);
+test('progress renders the bar at 0, 0.5, 1', () => {
+  const stream = fakeStream(); // TTY: every fraction draws in place
+  const ui = createUi({ stream, isTTY: true, colorEnabled: false });
+  ui.progress('a.mp4', 0);
+  ui.progress('a.mp4', 0.5);
+  ui.progress('a.mp4', 1);
+  const out = stream.written.join('');
+  assert.ok(out.includes(`[${'░'.repeat(30)}]   0.0%`), 'empty bar at 0%');
+  assert.ok(out.includes(`[${'█'.repeat(15)}${'░'.repeat(15)}]  50.0%`), 'half bar at 50%');
+  assert.ok(out.includes(`[${'█'.repeat(30)}] 100.0%`), 'full bar at 100%');
 });
 
-test('progressBar clamps out-of-range fractions', () => {
-  const ui = createUi({ stream: fakeStream(), isTTY: false, colorEnabled: false });
-  assert.match(ui.progressBar(-1, 10), /0\.0%/);
-  assert.match(ui.progressBar(2, 10), /100\.0%/);
+test('progress clamps out-of-range fractions', () => {
+  const stream = fakeStream();
+  const ui = createUi({ stream, isTTY: true, colorEnabled: false });
+  ui.progress('a.mp4', -1);
+  ui.progress('a.mp4', 2);
+  const out = stream.written.join('');
+  assert.ok(out.includes(`[${'░'.repeat(30)}]   0.0%`), 'negative clamps to 0%');
+  assert.ok(out.includes(`[${'█'.repeat(30)}] 100.0%`), 'above 1 clamps to 100%');
 });
 
 test('progress appends the eta suffix after the percent', () => {
