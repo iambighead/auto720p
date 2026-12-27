@@ -23,7 +23,9 @@ export function registerSignalCleanup({
   stopChild,
   outputComplete = () => false,
   unlink = fs.unlinkSync,
-  write = (msg) => process.stdout.write(msg),
+  // stderr, not stdout: process.exit can drop buffered stdout writes when
+  // stdout is a pipe, and this notice is a diagnostic anyway.
+  write = (msg) => process.stderr.write(msg),
   exit = (code) => process.exit(code),
   signals = ['SIGINT', 'SIGTERM'],
 } = {}) {

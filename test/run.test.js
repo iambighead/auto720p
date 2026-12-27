@@ -1033,8 +1033,9 @@ test('run without --debug prints no failure debug lines', async () => {
 
 /**
  * run() registers its interrupt cleanup on the real SIGINT/SIGTERM with the
- * real process.exit / fs.unlinkSync / process.stdout.write, so these tests
- * intercept those globals and capture the handler via process.on. The handler
+ * real process.exit / fs.unlinkSync / process.stderr.write (the notice goes to
+ * stderr), so these tests intercept those globals and capture the handler via
+ * process.on. The handler
  * is fired from inside the fake spawn at the chosen pipeline stage; the
  * intercepted exit only records the code (it does not throw), so run() keeps
  * going and the test can assert on the cleanup's side effects. Everything is
@@ -1048,7 +1049,7 @@ function withSignalInterception(body) {
   const origOff = process.off;
   const origExit = process.exit;
   const origUnlinkSync = fs.unlinkSync;
-  const origWrite = process.stdout.write;
+  const origWrite = process.stderr.write;
 
   process.on = function (sig, listener) {
     if (sig === 'SIGINT' || sig === 'SIGTERM') captured.push(listener);
@@ -1061,7 +1062,7 @@ function withSignalInterception(body) {
   };
   process.exit = (code) => { state.exited.push(code); };
   fs.unlinkSync = (p) => { state.unlinked.push(p); };
-  process.stdout.write = (chunk) => { state.written.push(String(chunk)); return true; };
+  process.stderr.write = (chunk) => { state.written.push(String(chunk)); return true; };
 
   return Promise.resolve()
     .then(() => body({ captured, state }))
@@ -1070,7 +1071,7 @@ function withSignalInterception(body) {
       process.off = origOff;
       process.exit = origExit;
       fs.unlinkSync = origUnlinkSync;
-      process.stdout.write = origWrite;
+      process.stderr.write = origWrite;
     });
 }
 

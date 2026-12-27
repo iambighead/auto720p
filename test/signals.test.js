@@ -85,3 +85,39 @@ test('unregister removes the handler so later signals do nothing', () => {
   assert.deepEqual(state.exited, [], 'handler was removed');
   assert.deepEqual(state.removed, []);
 });
+
+test('the default write sends the notice to stderr, not stdout', () => {
+  // Pin the fix: the interrupt notice is a diagnostic and must go to stderr,
+  // so process.exit(130) cannot drop it when stdout is a buffered pipe. This
+  // exercises the module defaults (write/exit are NOT injected), so it
+  // intercepts the real streams and exit and restores them afterwards.
+  const stderrWrites = [];
+  const stdoutWrites = [];
+  const exited = [];
+  const origStderrWrite = process.stderr.write;
+  const origStdoutWrite = process.stdout.write;
+  const origExit = process.exit;
+  process.stderr.write = (m) => { stderrWrites.push(String(m)); return true; };
+  process.stdout.write = (m) => { stdoutWrites.push(String(m)); return true; };
+  process.exit = (code) => { exited.push(code); };
+  let unregister;
+  try {
+    unregister = registerSignalCleanup({
+      getPartialOutput: () => '/v/movie.mp4.265.mp4',
+      stopChild: () => {},
+      outputComplete: () => false,
+      unlink: () => {},
+      signals: ['SIG_TEST_DEFAULT'],
+    });
+    process.emit('SIG_TEST_DEFAULT');
+    assert.equal(stderrWrites.length, 1, 'the notice went to stderr');
+    assert.ok(stderrWrites[0].includes('removed partial output'));
+    assert.equal(stdoutWrites.length, 0, 'nothing was written to stdout');
+    assert.deepEqual(exited, [130]);
+  } finally {
+    if (unregister) unregister();
+    process.stderr.write = origStderrWrite;
+    process.stdout.write = origStdoutWrite;
+    process.exit = origExit;
+  }
+});
