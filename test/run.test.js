@@ -17,6 +17,7 @@ function fakeUi() {
     startSpinner: (t) => events.push(['spin-start', t]),
     updateSpinner: (t) => events.push(['spin-update', t]),
     stopSpinner: () => events.push(['spin-stop']),
+    spinnerToInfo: (t) => events.push(['spin-info', t]),
     status: (label, state, detail) => events.push(['status', label, state, detail]),
     progress: (label, f) => events.push(['progress', label, f]),
     progressDone: () => events.push(['progress-done']),
@@ -590,6 +591,27 @@ test('run reports the found count with a probing hint, not the encoder', async (
   assert.ok(!found[1].includes('encoder:'), 'the found line no longer mentions the encoder');
 });
 
+test('run spins the scan line and settles it into an info line', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'a.mp4': 480 } });
+  await run(config, {
+    readdir: fakeReaddir(['/v/a.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  const scanText = 'scanning /v for video files...';
+  const spinStart = ui.events.find((e) => e[0] === 'spin-start' && e[1] === scanText);
+  assert.ok(spinStart, 'expected the scan line to start a spinner');
+  const spinInfo = ui.events.find((e) => e[0] === 'spin-info' && e[1] === scanText);
+  assert.ok(spinInfo, 'expected the scan line to settle into an info line');
+  assert.ok(
+    ui.events.indexOf(spinStart) < ui.events.indexOf(spinInfo),
+    'the spinner must start before the line settles',
+  );
+});
+
 test('run lists every active switch notice before scanning starts', async () => {
   const ui = fakeUi();
   const spawn = createRunSpawn({ heights: { 'uhd.mp4': 2160 } });
@@ -601,9 +623,10 @@ test('run lists every active switch notice before scanning starts', async () => 
     ui,
     selectFromQueue: async (jobs) => jobs,
   });
-  // The scanning line is info; the switch notices are debug. Compare their
-  // positions in the full event list to verify the notices come first.
-  const scanIdx = ui.events.findIndex((e) => e[0] === 'info' && e[1].startsWith('scanning '));
+  // The scanning line settles via spinnerToInfo (spin-info); the switch
+  // notices are debug. Compare their positions in the full event list to
+  // verify the notices come first.
+  const scanIdx = ui.events.findIndex((e) => e[0] === 'spin-info' && e[1].startsWith('scanning '));
   assert.ok(scanIdx >= 0, 'expected a scanning line');
   const notices = [
     'selecting > 1080p',

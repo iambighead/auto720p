@@ -176,6 +176,21 @@ export function createUi({
       }
     },
 
+    /**
+     * Finalize the active spinner as a settled "i" info line: stop the
+     * animation and print `text` as a normal info line. Used for the scan
+     * line, which spins while scanning and settles into an info line once
+     * the scan completes. On a non-TTY the spinner never drew, so this just
+     * prints the info line.
+     */
+    spinnerToInfo(text) {
+      if (spinnerTimer !== null) {
+        clearIntervalFn(spinnerTimer);
+        spinnerTimer = null;
+      }
+      this.info(text);
+    },
+
     /** Render a progress bar string for fraction 0..1. */
     progressBar(fraction, width = 30) {
       return renderBar(fraction, width);

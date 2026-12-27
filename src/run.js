@@ -82,8 +82,11 @@ export async function run(config, deps = {}) {
         ui.debug('interactive mode: choose which videos to process after scanning (--interactive)');
       }
     }
-    ui.info(`scanning ${folder} for video files...`);
+    // Spin while scanning, then settle the line into a normal "i" info line.
+    const scanText = `scanning ${folder} for video files...`;
+    ui.startSpinner(scanText);
     const files = await scanMp4Files(folder, { readdir, exclude: config.exclude ?? [] });
+    ui.spinnerToInfo(scanText);
     ui.info(`found ${files.length} video file(s), probing ...`);
 
     const queuedJobs = [];

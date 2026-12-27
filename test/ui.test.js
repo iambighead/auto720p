@@ -107,6 +107,24 @@ test('spinner advances frames with injected timer', () => {
   assert.equal(timer.timers.length, 0);
 });
 
+test('spinnerToInfo stops the spinner and prints an info line', () => {
+  const stream = fakeStream();
+  const timer = fakeTimer();
+  const ui = createUi({
+    stream,
+    isTTY: true,
+    colorEnabled: false,
+    setIntervalFn: timer.setInterval,
+    clearIntervalFn: timer.clearInterval,
+  });
+  ui.startSpinner('working');
+  assert.equal(timer.timers.length, 1, 'spinner is running');
+  ui.spinnerToInfo('scanning done');
+  assert.equal(timer.timers.length, 0, 'spinner timer is cleared');
+  const out = stream.written.join('');
+  assert.ok(out.includes('i scanning done\n'), 'the settled info line is printed');
+});
+
 test('status lines use icons per state', () => {
   const stream = fakeStream();
   const ui = createUi({ stream, isTTY: false, colorEnabled: false });
