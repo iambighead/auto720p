@@ -41,11 +41,6 @@ export async function analyzeVideo(file, { ffprobePath = 'ffprobe', spawn: spawn
       sampleRate: s.sample_rate,
     }));
 
-  const subtitleCount = streams.filter((s) => s.codec_type === 'subtitle').length;
-  const otherStreamCount = streams.filter(
-    (s) => !['video', 'audio', 'subtitle'].includes(s.codec_type),
-  ).length;
-
   const durationSec = Number.parseFloat(data.format?.duration ?? '0');
 
   // Source video bitrate (bits/s): prefer the video stream, fall back to the
@@ -63,16 +58,12 @@ export async function analyzeVideo(file, { ffprobePath = 'ffprobe', spawn: spawn
     durationMs: Number.isFinite(durationSec) ? Math.round(durationSec * 1000) : 0,
     sizeBytes: Number.isFinite(sizeBytes) && sizeBytes >= 0 ? sizeBytes : null,
     video: {
-      codec: video.codec_name,
       width: video.width,
       height: video.height,
-      pixFmt: video.pix_fmt,
       bitRate: videoBitRate,
       frameRate: parseRate(video.avg_frame_rate),
     },
     audio,
-    subtitleCount,
-    otherStreamCount,
   };
 }
 

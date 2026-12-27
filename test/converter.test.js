@@ -5,10 +5,8 @@ import { createFakeSpawn } from './helpers/fake-spawn.js';
 
 const analysis = {
   durationMs: 10000,
-  video: { codec: 'h264', width: 1920, height: 1080, pixFmt: 'yuv420p' },
+  video: { width: 1920, height: 1080 },
   audio: [{ codec: 'aac', channels: 2, sampleRate: '48000' }],
-  subtitleCount: 0,
-  otherStreamCount: 0,
 };
 
 test('outputPathFor appends .265.mp4', () => {

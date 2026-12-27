@@ -9,18 +9,14 @@ test('analyzeVideo returns full analysis', async () => {
 
   assert.equal(analysis.video.height, 1080);
   assert.equal(analysis.video.width, 1920);
-  assert.equal(analysis.video.codec, 'h264');
   assert.equal(analysis.durationMs, 12500);
   assert.deepEqual(analysis.audio, [{ codec: 'aac', channels: 2, sampleRate: '48000' }]);
-  assert.equal(analysis.subtitleCount, 2);
-  assert.equal(analysis.otherStreamCount, 0);
 });
 
-test('analyzeVideo detects mp3 audio and no subtitles', async () => {
+test('analyzeVideo detects mp3 audio', async () => {
   const spawn = createFakeSpawn({ stdout: fakeProbeJson({ audioCodec: 'mp3' }) });
   const analysis = await analyzeVideo('/v/movie.mp4', { spawn });
   assert.equal(analysis.audio[0].codec, 'mp3');
-  assert.equal(analysis.subtitleCount, 0);
 });
 
 test('analyzeVideo rejects when ffprobe exits non-zero', async () => {

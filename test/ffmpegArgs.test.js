@@ -4,10 +4,8 @@ import { buildFfmpegArgs } from '../src/ffmpegArgs.js';
 
 const analysisMp3 = {
   durationMs: 10000,
-  video: { codec: 'h264', width: 1920, height: 1080, pixFmt: 'yuv420p', bitRate: 5000000, frameRate: 60 },
+  video: { width: 1920, height: 1080, bitRate: 5000000, frameRate: 60 },
   audio: [{ codec: 'mp3', channels: 2, sampleRate: '48000' }],
-  subtitleCount: 0,
-  otherStreamCount: 0,
 };
 
 const analysisAac = {
