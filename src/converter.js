@@ -2,6 +2,10 @@ import { spawn } from 'node:child_process';
 import { buildFfmpegArgs } from './ffmpegArgs.js';
 import { tail } from './util.js';
 
+// Only the last few stderr lines are ever shown (the failure tail), so keep the
+// capture bounded instead of letting a long encode's stderr grow without limit.
+const MAX_STDERR_CHARS = 8192;
+
 /**
  * Output path for a converted file: original name + ".265.mp4".
  * e.g. movie.mp4 -> movie.mp4.265.mp4
@@ -77,7 +81,11 @@ export async function convertTo720p(input, output, {
       for (const line of lines) handleProgressLine(line);
     });
 
-    child.stderr.on('data', (d) => { stderr += d; });
+    child.stderr.on('data', (d) => {
+      stderr += d;
+      // Keep only the tail; trim with slack so we do not slice on every chunk.
+      if (stderr.length > MAX_STDERR_CHARS * 2) stderr = stderr.slice(-MAX_STDERR_CHARS);
+    });
     child.on('error', reject);
     child.on('close', (code) => {
       if (buffer.trim()) handleProgressLine(buffer.trim());

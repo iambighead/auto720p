@@ -159,3 +159,21 @@ test('convertTo720p throttles indeterminate signals to advancing media time', as
   });
   assert.equal(indeterminates, 2, 'a repeated out_time_ms does not re-signal');
 });
+
+test('convertTo720p bounds the stderr capture so a long encode cannot grow it without limit', async () => {
+  // A single-line stderr (no newlines) larger than the cap: tail() would return
+  // the whole string, so the rejection message length directly reveals whether
+  // the buffer was trimmed. Uncapped this would be ~50 KB; capped it is ~8 KB.
+  const spawn = createFakeSpawn({ stderr: 'x'.repeat(50000), code: 1 });
+  await assert.rejects(
+    convertTo720p('in.mp4', 'out.mp4', { analysis, spawn }),
+    (err) => {
+      assert.ok(
+        err.message.length < 16384,
+        `stderr capture is bounded, got ${err.message.length} chars`,
+      );
+      assert.ok(err.message.includes('x'), 'the failure tail is still reported');
+      return true;
+    },
+  );
+});
