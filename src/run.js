@@ -95,6 +95,10 @@ export async function run(config, deps = {}) {
 
     const queuedJobs = [];
     let skipped = 0;
+    // Files that exist but could not be probed (corrupt, unsupported, ffprobe
+    // error). Collected so they show up in the summary and exit code instead of
+    // vanishing; the per-file "✗" status line is printed as each one fails.
+    const probeFailures = [];
 
     // Phase 1: probe every file, collect those above the height threshold.
     for (const file of files) {
@@ -120,6 +124,7 @@ export async function run(config, deps = {}) {
       } catch (err) {
         ui.stopSpinner();
         ui.status(name, 'failed', err.message);
+        probeFailures.push({ file, error: err.message });
         continue;
       }
       ui.stopSpinner();
@@ -140,6 +145,12 @@ export async function run(config, deps = {}) {
     // Nothing above the height threshold (or everything filtered out): report and
     // exit before the interactive step, so it applies with or without -i.
     if (queuedJobs.length === 0) {
+      // Files were found but none could be probed: report them as failures
+      // instead of claiming there was nothing to do.
+      if (probeFailures.length > 0) {
+        ui.summary({ converted: 0, skipped, failed: probeFailures.length });
+        return { converted: 0, skipped, failed: probeFailures.length, failures: probeFailures };
+      }
       ui.info('no qualified video files found');
       return { converted: 0, skipped, failed: 0, failures: [] };
     }
@@ -282,8 +293,10 @@ export async function run(config, deps = {}) {
     });
 
     // Phase 3: summary. Result lines were already printed as each job finished.
+    // failures starts from the probe failures and gains the conversion failures,
+    // so the count and the list cover every file that did not succeed.
     let converted = 0;
-    const failures = [];
+    const failures = [...probeFailures];
     for (const result of queue.results) {
       if (result.status === 'done') {
         converted += 1;

@@ -356,10 +356,51 @@ test('run reports probe failure and continues with other files', async () => {
   });
 
   assert.equal(result.converted, 1);
-  assert.equal(result.failed, 0); // probe failure is reported via status, not queue failure
+  assert.equal(result.failed, 1, 'the probe failure counts toward failed');
+  assert.ok(
+    result.failures.some((f) => f.file === '/v/bad.mp4'),
+    'the probe failure is listed in failures',
+  );
   const badStatus = ui.events.find((e) => e[0] === 'status' && e[1] === 'bad.mp4');
   assert.ok(badStatus, 'expected a status line for bad.mp4');
   assert.equal(badStatus[2], 'failed');
+  const summary = ui.events.find((e) => e[0] === 'summary');
+  assert.equal(summary[1].failed, 1, 'the summary counts the probe failure');
+});
+
+test('run reports probe failures when no file can be probed', async () => {
+  const ui = fakeUi();
+  // ffprobe fails for every file (corrupt), so nothing is ever queued.
+  const spawn = function () {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.stdout.resume = () => {};
+    queueMicrotask(() => {
+      child.stderr.emit('data', Buffer.from('moov atom not found'));
+      child.emit('close', 1);
+    });
+    return child;
+  };
+
+  const result = await run(config, {
+    readdir: fakeReaddir(['/v/a.mp4', '/v/b.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+
+  assert.equal(result.converted, 0);
+  assert.equal(result.failed, 2, 'both probe failures count');
+  assert.equal(result.failures.length, 2);
+  // The misleading "nothing to do" notice must not appear when files failed.
+  assert.ok(
+    !ui.events.some((e) => e[0] === 'info' && e[1] === 'no qualified video files found'),
+    'must not claim there was nothing to do',
+  );
+  const summary = ui.events.find((e) => e[0] === 'summary');
+  assert.equal(summary[1].failed, 2, 'the summary counts both probe failures');
 });
 
 test('run interactive processes only the user-selected subset', async () => {
