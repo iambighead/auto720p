@@ -9,7 +9,7 @@ export async function analyzeVideo(file, { ffprobePath = 'ffprobe', spawn: spawn
   const args = [
     '-v', 'error',
     '-show_entries',
-    'stream=index,codec_type,codec_name,width,height,pix_fmt,bit_rate,avg_frame_rate,channels,sample_rate',
+    'stream=codec_type,codec_name,width,height,bit_rate,avg_frame_rate,channels,sample_rate',
     '-show_entries', 'format=duration,bit_rate,size',
     '-of', 'json',
     file,

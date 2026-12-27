@@ -138,7 +138,7 @@ test/
 
 - `analyzeVideo(file, { ffprobePath, spawn })` → `Promise<Analysis>`.
 - Runs one ffprobe call per file:
-  `ffprobe -v error -show_entries stream=index,codec_type,codec_name,width,height,pix_fmt,bit_rate,avg_frame_rate,channels,sample_rate -show_entries format=duration,bit_rate,size -of json <file>`
+  `ffprobe -v error -show_entries stream=codec_type,codec_name,width,height,bit_rate,avg_frame_rate,channels,sample_rate -show_entries format=duration,bit_rate,size -of json <file>`
 - Returns a structured analysis used by the command builder:
 
   ```js
