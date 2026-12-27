@@ -115,3 +115,18 @@ test('verifyOutput reports the decode child via onChild', async () => {
   assert.equal(reported.length, 1, 'onChild called once');
   assert.equal(reported[0], child, 'onChild received the spawned decode child');
 });
+
+test('verifyOutput kills the decode child and reports timeout when it exceeds the budget', async () => {
+  const spawn = createFakeSpawn({ hang: true });
+  const children = [];
+  // Use a tiny timeout so the test runs fast.
+  const verdict = await verifyOutput('in.mp4', 'out.mp4', {
+    spawn,
+    stat: statFactory(1000, 500),
+    onChild: (c) => children.push(c),
+    timeoutMs: 50,
+  });
+  assert.equal(verdict.ok, false);
+  assert.ok(verdict.reasons.some((r) => /decode check timed out after 0s/.test(r)));
+  assert.equal(children[0].killed, 'SIGKILL', 'the stuck decode child is killed');
+});

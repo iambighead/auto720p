@@ -5,7 +5,11 @@ import { tail } from './util.js';
  * Analyze a video file with ffprobe. Returns structured stream info used by
  * the ffmpeg command builder. spawn is injectable for tests.
  */
-export async function analyzeVideo(file, { ffprobePath = 'ffprobe', spawn: spawnFn = spawn } = {}) {
+export async function analyzeVideo(file, {
+  ffprobePath = 'ffprobe',
+  spawn: spawnFn = spawn,
+  timeoutMs = PROBE_TIMEOUT_MS,
+} = {}) {
   const args = [
     '-v', 'error',
     '-show_entries',
@@ -15,7 +19,7 @@ export async function analyzeVideo(file, { ffprobePath = 'ffprobe', spawn: spawn
     file,
   ];
 
-  const { stdout, stderr, code } = await run(spawnFn, ffprobePath, args);
+  const { stdout, stderr, code } = await run(spawnFn, ffprobePath, args, { timeoutMs, file });
   if (code !== 0) {
     throw new Error(`ffprobe failed for ${file} (exit ${code}): ${tail(stderr)}`);
   }
@@ -78,14 +82,35 @@ function parseRate(value) {
   return rate > 0 ? rate : null;
 }
 
-function run(spawnFn, cmd, args) {
+// A metadata query should finish in well under a minute; a hung ffprobe (e.g.
+// on a corrupt or network-stalled file) would otherwise block the whole queue.
+const PROBE_TIMEOUT_MS = 60_000;
+
+function run(spawnFn, cmd, args, { timeoutMs, file }) {
   return new Promise((resolve, reject) => {
     const child = spawnFn(cmd, args);
     let stdout = '';
     let stderr = '';
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.kill?.('SIGKILL');
+      reject(new Error(`ffprobe timed out after ${Math.round(timeoutMs / 1000)}s for ${file}`));
+    }, timeoutMs);
     child.stdout.on('data', (d) => { stdout += d; });
     child.stderr.on('data', (d) => { stderr += d; });
-    child.on('error', reject);
-    child.on('close', (code) => resolve({ stdout, stderr, code }));
+    child.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(err);
+    });
+    child.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ stdout, stderr, code });
+    });
   });
 }

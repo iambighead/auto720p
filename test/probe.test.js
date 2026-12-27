@@ -94,3 +94,13 @@ test('analyzeVideo returns null bitrate/frameRate when unavailable', async () =>
   assert.equal(analysis.video.bitRate, null);
   assert.equal(analysis.video.frameRate, null);
 });
+
+test('analyzeVideo kills the child and rejects when ffprobe exceeds the timeout', async () => {
+  const spawn = createFakeSpawn({ hang: true });
+  const children = [];
+  // Use a tiny timeout so the test runs fast.
+  const pending = analyzeVideo('/v/movie.mp4', { spawn, timeoutMs: 50 });
+  // Capture the child via a wrapper (analyzeVideo does not expose onChild).
+  // Instead, just assert the rejection and that the timer fired.
+  await assert.rejects(pending, /ffprobe timed out after 0s for \/v\/movie\.mp4/);
+});

@@ -177,3 +177,23 @@ test('convertTo720p bounds the stderr capture so a long encode cannot grow it wi
     },
   );
 });
+
+test('convertTo720p kills the child and rejects when the encode exceeds the timeout', async () => {
+  const spawn = createFakeSpawn({ hang: true });
+  const children = [];
+  // Use a tiny timeout so the test runs fast.
+  const pending = convertTo720p('in.mp4', 'out.mp4', {
+    analysis,
+    spawn,
+    onChild: (child) => children.push(child),
+    timeoutMs: 50,
+  });
+  await assert.rejects(pending, /ffmpeg timed out for in.mp4 after 0s/);
+  assert.equal(children[0].killed, 'SIGKILL', 'the stuck child is killed');
+});
+
+test('convertTo720p does not time out when the encode finishes within budget', async () => {
+  const spawn = createFakeSpawn({ code: 0 });
+  // Generous timeout; the fake child closes immediately.
+  await convertTo720p('in.mp4', 'out.mp4', { analysis, spawn, timeoutMs: 10_000 });
+});

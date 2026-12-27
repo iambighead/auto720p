@@ -11,7 +11,7 @@ import { EventEmitter } from 'node:events';
  *   code    — exit code (default 0)
  *   error   — if set, emit 'error' instead of data/close
  */
-export function createFakeSpawn({ stdout = '', chunks = null, stderr = '', code = 0, error = null } = {}) {
+export function createFakeSpawn({ stdout = '', chunks = null, stderr = '', code = 0, error = null, hang = false } = {}) {
   const calls = [];
 
   function spawn(cmd, args) {
@@ -20,6 +20,11 @@ export function createFakeSpawn({ stdout = '', chunks = null, stderr = '', code 
     child.stdout = new EventEmitter();
     child.stderr = new EventEmitter();
     child.stdout.resume = () => {};
+    // A killable child so timeout paths can be exercised; records the signal.
+    child.killed = null;
+    child.kill = (signal) => { child.killed = signal ?? 'SIGTERM'; };
+
+    if (hang) return child; // never emits data/close; the caller drives it
 
     queueMicrotask(() => {
       if (error) {

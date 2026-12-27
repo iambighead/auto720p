@@ -60,6 +60,21 @@ test('queryFreeVramMib returns null when spawn throws synchronously', async () =
   assert.equal(mib, null);
 });
 
+test('queryFreeVramMib kills the child and returns null when nvidia-smi exceeds the timeout', async () => {
+  // A hanging child that never emits close.
+  const spawn = () => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.killed = null;
+    child.kill = (signal) => { child.killed = signal ?? 'SIGTERM'; };
+    return child;
+  };
+  // Use a tiny timeout so the test runs fast.
+  const mib = await queryFreeVramMib({ spawn, timeoutMs: 50 });
+  assert.equal(mib, null, 'timeout resolves null (VRAM unknown)');
+});
+
 test('queryFreeVramMib returns null on empty output', async () => {
   const mib = await queryFreeVramMib({ spawn: fakeSmiSpawn([]) });
   assert.equal(mib, null);

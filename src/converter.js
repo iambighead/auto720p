@@ -6,6 +6,11 @@ import { tail } from './util.js';
 // capture bounded instead of letting a long encode's stderr grow without limit.
 const MAX_STDERR_CHARS = 8192;
 
+// An encode should take at most a small multiple of the source's play time;
+// beyond that the child is stuck (e.g. a stalled NAS read) and would block the
+// whole queue. Used when the duration is unknown and no multiple can be derived.
+const UNKNOWN_DURATION_TIMEOUT_MS = 6 * 60 * 60 * 1000; // 6 hours
+
 /**
  * Output path for a converted file: original name + ".265.mp4".
  * e.g. movie.mp4 -> movie.mp4.265.mp4
@@ -31,6 +36,7 @@ export async function convertTo720p(input, output, {
   onIndeterminate = () => {},
   onChild = () => {},
   onCommand = () => {},
+  timeoutMs: timeoutOverride,
 } = {}) {
   const args = [
     '-y',
@@ -44,6 +50,9 @@ export async function convertTo720p(input, output, {
 
   // ffmpeg out_time_ms is in microseconds; durationMs is in milliseconds.
   const totalUs = (analysis?.durationMs ?? 0) * 1000;
+  // Give the encode 3x the source's play time; fall back to a fixed generous
+  // cap when the duration is unknown (durationMs 0). Tests can override.
+  const timeoutMs = timeoutOverride ?? (totalUs > 0 ? totalUs * 3 : UNKNOWN_DURATION_TIMEOUT_MS);
   let lastFraction = 0;
   let lastIndeterminateUs = -1;
 
@@ -73,6 +82,13 @@ export async function convertTo720p(input, output, {
     onChild(child);
     let stderr = '';
     let buffer = '';
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.kill?.('SIGKILL');
+      reject(new Error(`ffmpeg timed out for ${input} after ${Math.round(timeoutMs / 1000)}s`));
+    }, timeoutMs);
 
     child.stdout.on('data', (chunk) => {
       buffer += chunk;
@@ -86,8 +102,16 @@ export async function convertTo720p(input, output, {
       // Keep only the tail; trim with slack so we do not slice on every chunk.
       if (stderr.length > MAX_STDERR_CHARS * 2) stderr = stderr.slice(-MAX_STDERR_CHARS);
     });
-    child.on('error', reject);
+    child.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(err);
+    });
     child.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       if (buffer.trim()) handleProgressLine(buffer.trim());
       if (code === 0) {
         // Complete the bar only when a real fraction exists; with an unknown

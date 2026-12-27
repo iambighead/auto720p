@@ -39,9 +39,15 @@ const FRAME_INTERVAL_P = 4;
  * across all GPUs (the binding constraint), or null when nvidia-smi is
  * missing, fails, or reports nothing usable. spawn is injectable for tests.
  */
+// nvidia-smi is a sub-second query; a short cap keeps a wedged driver call from
+// stalling the run. On timeout we resolve null (VRAM unknown), matching the
+// never-reject contract of this function.
+const NVIDIA_SMI_TIMEOUT_MS = 10_000;
+
 export async function queryFreeVramMib({
   spawn: spawnFn = spawn,
   nvidiaSmiPath = 'nvidia-smi',
+  timeoutMs = NVIDIA_SMI_TIMEOUT_MS,
 } = {}) {
   return new Promise((resolve) => {
     let child;
@@ -55,10 +61,25 @@ export async function queryFreeVramMib({
       return;
     }
     let stdout = '';
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.kill?.('SIGKILL');
+      resolve(null);
+    }, timeoutMs);
     child.stdout?.on('data', (d) => { stdout += d; });
     child.stderr?.on('data', () => { /* ignore */ });
-    child.on('error', () => resolve(null));
+    child.on('error', () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(null);
+    });
     child.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       if (code !== 0) { resolve(null); return; }
       const values = stdout
         .split('\n')
