@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { buildFfmpegArgs } from './ffmpegArgs.js';
+import { tail } from './util.js';
 
 /**
  * Output path for a converted file: original name + ".265.mp4".
@@ -76,12 +77,6 @@ export async function convertTo720p(input, output, {
       }
     });
   });
-}
-
-function tail(text, lines = 5) {
-  const t = String(text).trim();
-  if (!t) return '';
-  return t.split('\n').slice(-lines).join('\n');
 }
 
 /**

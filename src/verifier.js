@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
+import { tail } from './util.js';
 
 /**
  * Verify a converted output file:
@@ -43,14 +44,9 @@ function runDecodeCheck(spawnFn, ffmpegPath, output) {
     child.on('error', (err) => resolve(`decode check could not run: ${err.message}`));
     child.on('close', (code) => {
       const err = stderr.trim();
-      if (code !== 0) resolve(`decode check failed (exit ${code}): ${tail(err)}`);
-      else if (err) resolve(`decode check reported errors: ${tail(err)}`);
+      if (code !== 0) resolve(`decode check failed (exit ${code}): ${tail(err, 3)}`);
+      else if (err) resolve(`decode check reported errors: ${tail(err, 3)}`);
       else resolve(null);
     });
   });
-}
-
-function tail(text, lines = 3) {
-  if (!text) return '';
-  return text.split('\n').slice(-lines).join('\n');
 }

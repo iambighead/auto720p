@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { tail } from './util.js';
 
 /**
  * Analyze a video file with ffprobe. Returns structured stream info used by
@@ -100,11 +101,4 @@ function run(spawnFn, cmd, args) {
     child.on('error', reject);
     child.on('close', (code) => resolve({ stdout, stderr, code }));
   });
-}
-
-function tail(text, lines = 5) {
-  const t = String(text).trim();
-  if (!t) return '';
-  const arr = t.split('\n');
-  return arr.slice(-lines).join('\n');
 }
