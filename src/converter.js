@@ -31,8 +31,9 @@ export async function convertTo720p(input, output, {
     '-progress', 'pipe:1',
     '-nostats',
   ];
-  // Report the full command (for --debug) before spawning.
-  onCommand([ffmpegPath, ...args].join(' '));
+  // Report the full command (for --debug) before spawning. Quote each token so
+  // the printed line can be copied and re-run when paths contain spaces.
+  onCommand([ffmpegPath, ...args].map(shellQuote).join(' '));
 
   // ffmpeg out_time_ms is in microseconds; durationMs is in milliseconds.
   const totalUs = (analysis?.durationMs ?? 0) * 1000;
@@ -81,4 +82,13 @@ function tail(text, lines = 5) {
   const t = String(text).trim();
   if (!t) return '';
   return t.split('\n').slice(-lines).join('\n');
+}
+
+/**
+ * Quote one argv element for display so the printed --debug command can be
+ * re-run in a POSIX shell even when it contains spaces or special characters.
+ * Wraps in single quotes, escaping an embedded single quote as '\''.
+ */
+function shellQuote(arg) {
+  return `'${String(arg).replace(/'/g, `'\\''`)}'`;
 }

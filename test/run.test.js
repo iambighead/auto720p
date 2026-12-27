@@ -899,7 +899,7 @@ test('run --debug prints the full ffmpeg command', async () => {
   });
   const debugLines = ui.events.filter((e) => e[0] === 'debug');
   assert.ok(debugLines.length >= 1, 'expected at least one debug line');
-  const cmdLine = debugLines.find((e) => e[1].startsWith('ffmpeg '));
+  const cmdLine = debugLines.find((e) => e[1].startsWith("'ffmpeg' "));
   assert.ok(cmdLine, 'expected a debug line with the ffmpeg command');
   assert.ok(cmdLine[1].includes('hevc_nvenc'), 'debug line includes the encoder');
 });

@@ -103,8 +103,22 @@ test('convertTo720p reports the full command via onCommand', async () => {
     onCommand: (cmd) => commands.push(cmd),
   });
   assert.equal(commands.length, 1, 'onCommand called once per conversion');
-  assert.ok(commands[0].startsWith('/usr/bin/ffmpeg '), 'command starts with the ffmpeg path');
+  assert.ok(commands[0].startsWith("'/usr/bin/ffmpeg' "), 'command starts with the quoted ffmpeg path');
   assert.ok(commands[0].includes('hevc_nvenc'), 'command includes the encoder');
-  assert.ok(commands[0].includes('out.mp4.265.mp4'), 'command includes the output path');
-  assert.ok(commands[0].endsWith('-nostats'), 'command ends with the progress flags');
+  assert.ok(commands[0].includes("'out.mp4.265.mp4'"), 'command includes the quoted output path');
+  assert.ok(commands[0].endsWith("'-nostats'"), 'command ends with the quoted progress flags');
+});
+
+test('convertTo720p quotes the command so paths with spaces stay re-runnable', async () => {
+  const spawn = createFakeSpawn({ code: 0 });
+  const commands = [];
+  await convertTo720p('/v/my video.mp4', '/v/my video.mp4.265.mp4', {
+    analysis,
+    spawn,
+    onCommand: (cmd) => commands.push(cmd),
+  });
+  assert.ok(
+    commands[0].includes("'/v/my video.mp4'"),
+    'a path with a space is wrapped in single quotes',
+  );
 });
