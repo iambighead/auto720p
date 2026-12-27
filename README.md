@@ -20,6 +20,10 @@ for deployment. Zero runtime dependencies.
      hardcoded command). The command assumes an NVIDIA GPU and uses the
      `hevc_nvenc` hardware encoder; if that fails (e.g. no GPU), it
      automatically retries that file with the CPU encoder `libx265`.
+   - Before encoding, measure free VRAM (via `nvidia-smi`) and lower the NVENC
+     rate-control lookahead so the encoder's memory fits — output quality is
+     preserved, only the rate-control analysis depth is reduced when the GPU is
+     shared with other workloads.
    - Scale to 720p (lanczos), H.265 video, MP3 audio (copied when the source
      is already MP3), subtitles/data streams dropped, `+faststart`.
    - Output is written next to the original as `<name>.mp4.265.mp4`.
@@ -164,6 +168,11 @@ or filesystem needed in unit tests).
   usable NVIDIA GPU. The tool assumes a GPU, then falls back to CPU per file.
   To skip the failed GPU attempt, there is currently no flag; the fallback is
   automatic.
+- **NVENC fails with `Invalid argument` / out-of-memory while the GPU is busy**
+  — another process (e.g. an AI container) is using the VRAM. The tool
+  auto-detects free VRAM and lowers the NVENC lookahead to fit; if it still
+  fails, that file falls back to `libx265`. Run with `-d` to see the detected
+  free VRAM and the chosen lookahead.
 - **`folder not found` / `not a directory`** — check the `--folder` path.
 - **`ffmpeg failed for <file>`** — the source may be corrupt or use an
   unsupported codec. The original is kept; see the stderr tail in the message.
@@ -188,6 +197,7 @@ src/
   scanner.js      recursive MP4 discovery
   probe.js        ffprobe stream analysis
   ffmpegArgs.js   attribute-driven ffmpeg command builder
+  vram.js         free-VRAM query + lookahead adaptation
   queue.js        sequential FIFO job queue
   converter.js    ffmpeg re-encode + progress
   verifier.js     output integrity + size checks

@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { run } from '../src/run.js';
+import { chooseLookahead } from '../src/vram.js';
 import { VERSION } from '../src/version.js';
 
 function fakeUi() {
@@ -61,6 +62,7 @@ function createRunSpawn({
   audioCodec = 'aac',
   nvencConvertFails = false,
   size = '2147483648',
+  freeVramMib = undefined,
 } = {}) {
   const calls = [];
   function spawn(cmd, args) {
@@ -71,6 +73,17 @@ function createRunSpawn({
     child.stdout.resume = () => {};
     queueMicrotask(() => {
       const joined = args.join(' ');
+      // nvidia-smi free-VRAM query: report freeVramMib, or fail when unset
+      // (simulates nvidia-smi being unavailable so lookahead stays at default).
+      if (joined.includes('--query-gpu=memory.free')) {
+        if (freeVramMib != null) {
+          child.stdout.emit('data', Buffer.from(`${freeVramMib}\n`));
+          child.emit('close', 0);
+        } else {
+          child.emit('close', 1);
+        }
+        return;
+      }
       if (joined.includes('-show_entries')) {
         const file = args[args.length - 1];
         const height = heights[path.basename(file)] ?? 1080;
@@ -658,6 +671,91 @@ test('run --fullhd prints the mode info line', async () => {
   assert.match(notice[1], /transcode to 1080p/);
 });
 
+// --- VRAM-aware lookahead adaptation ---
+
+/** Extract the -rc-lookahead value from the NVENC conversion call. */
+function lookaheadIn(spawn) {
+  const convertCall = spawn.calls.find((c) => c.args.includes('-rc-lookahead'));
+  assert.ok(convertCall, 'expected an NVENC conversion call');
+  return convertCall.args[convertCall.args.indexOf('-rc-lookahead') + 1];
+}
+
+test('run uses default lookahead 48 when VRAM is ample', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 }, freeVramMib: 10000 });
+  await run(config, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  assert.equal(lookaheadIn(spawn), '48');
+});
+
+test('run drops lookahead to 0 when VRAM cannot fit even the smallest level', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 }, freeVramMib: 1 });
+  await run(config, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  assert.equal(lookaheadIn(spawn), '0');
+});
+
+test('run picks the highest lookahead that fits the free VRAM', async () => {
+  const ui = fakeUi();
+  // The fake probe reports 1920x1080; the default target height is 720.
+  const analysis = { video: { width: 1920, height: 1080 } };
+  const freeVramMib = 450;
+  const expected = String(chooseLookahead({ analysis, targetHeight: 720, freeVramMib }));
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 }, freeVramMib });
+  await run(config, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  assert.equal(lookaheadIn(spawn), expected);
+  // Sanity: 450 MiB is tight enough that the full lookahead does not fit.
+  assert.ok(Number(expected) < 48, 'expected a reduced lookahead for tight VRAM');
+});
+
+test('run --debug reports free VRAM and the chosen lookahead', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 }, freeVramMib: 713 });
+  await run({ ...config, debug: true }, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  const debugLines = ui.events.filter((e) => e[0] === 'debug').map((e) => e[1]);
+  assert.ok(debugLines.some((l) => l.includes('free VRAM: 713 MiB')), 'expected a free-VRAM debug line');
+  assert.ok(debugLines.some((l) => /rc-lookahead \d+/.test(l)), 'expected a lookahead debug line');
+});
+
+test('run keeps default lookahead when nvidia-smi is unavailable', async () => {
+  const ui = fakeUi();
+  // freeVramMib unset => the fake nvidia-smi exits non-zero => default lookahead.
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 } });
+  await run({ ...config, debug: true }, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  assert.equal(lookaheadIn(spawn), '48');
+  const debugLines = ui.events.filter((e) => e[0] === 'debug').map((e) => e[1]);
+  assert.ok(debugLines.some((l) => l.includes('nvidia-smi unavailable')), 'expected an unavailable-VRAM debug line');
+});
+
 test('run without --fullhd does not print the fullhd info line', async () => {
   const ui = fakeUi();
   const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 } });
@@ -684,8 +782,9 @@ test('run --debug prints the full ffmpeg command', async () => {
   });
   const debugLines = ui.events.filter((e) => e[0] === 'debug');
   assert.ok(debugLines.length >= 1, 'expected at least one debug line');
-  assert.ok(debugLines[0][1].startsWith('ffmpeg '), 'debug line is the ffmpeg command');
-  assert.ok(debugLines[0][1].includes('hevc_nvenc'), 'debug line includes the encoder');
+  const cmdLine = debugLines.find((e) => e[1].startsWith('ffmpeg '));
+  assert.ok(cmdLine, 'expected a debug line with the ffmpeg command');
+  assert.ok(cmdLine[1].includes('hevc_nvenc'), 'debug line includes the encoder');
 });
 
 test('run without --debug prints no debug lines', async () => {

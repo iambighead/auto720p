@@ -30,6 +30,16 @@ test('NVENC path contains hardware options and lanczos filter', () => {
   assert.ok(!joined.includes('-crf'), 'NVENC path should not use crf');
 });
 
+test('lookahead parameter overrides the default rc-lookahead', () => {
+  const args = buildFfmpegArgs({ analysis: analysisAac, input: 'in.mp4', output: 'out.mp4', encoder: 'hevc_nvenc', lookahead: 12 });
+  assert.equal(args[args.indexOf('-rc-lookahead') + 1], '12');
+});
+
+test('rc-lookahead defaults to 48 when not specified', () => {
+  const args = buildFfmpegArgs({ analysis: analysisAac, input: 'in.mp4', output: 'out.mp4', encoder: 'hevc_nvenc' });
+  assert.equal(args[args.indexOf('-rc-lookahead') + 1], '48');
+});
+
 test('frame rate is capped at 30fps in the video filter', () => {
   const args = buildFfmpegArgs({ analysis: analysisAac, input: 'in.mp4', output: 'out.mp4', encoder: 'libx265' });
   const vf = args[args.indexOf('-vf') + 1];

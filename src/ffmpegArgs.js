@@ -14,7 +14,7 @@
  */
 const FPS_CAP = 30;
 
-export function buildFfmpegArgs({ analysis, input, output, encoder, targetHeight = 720 }) {
+export function buildFfmpegArgs({ analysis, input, output, encoder, targetHeight = 720, lookahead = 48 }) {
   const video = analysis.video ?? {};
   // Cap the frame rate at 30fps. Only resample when the source is faster than
   // the cap (or its rate is unknown, so the cap can be enforced); sources at
@@ -54,7 +54,7 @@ export function buildFfmpegArgs({ analysis, input, output, encoder, targetHeight
       // Target the source bitrate so the output stays close to it; fall back
       // to 0 (quality-only VBR) when the probe could not determine one.
       '-b:v', sourceBitRate !== null ? String(sourceBitRate) : '0',
-      '-rc-lookahead', '48',
+      '-rc-lookahead', String(lookahead),
       '-temporal-aq', '1',
       '-spatial-aq', '1',
       '-multipass', 'fullres',

@@ -19,6 +19,7 @@ export async function convertTo720p(input, output, {
   analysis,
   encoder = 'libx265',
   targetHeight = 720,
+  lookahead = 48,
   spawn: spawnFn = spawn,
   onProgress = () => {},
   onChild = () => {},
@@ -26,7 +27,7 @@ export async function convertTo720p(input, output, {
 } = {}) {
   const args = [
     '-y',
-    ...buildFfmpegArgs({ analysis, input, output, encoder, targetHeight }),
+    ...buildFfmpegArgs({ analysis, input, output, encoder, targetHeight, lookahead }),
     '-progress', 'pipe:1',
     '-nostats',
   ];

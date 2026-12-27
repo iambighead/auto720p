@@ -9,6 +9,7 @@ import { createEtaTracker, formatEta } from './eta.js';
 import { selectFromQueue } from './interactive.js';
 import { formatBytes, formatSizeDetail } from './format.js';
 import { registerSignalCleanup } from './signals.js';
+import { queryFreeVramMib, chooseLookahead } from './vram.js';
 import { VERSION } from './version.js';
 
 /**
@@ -137,6 +138,17 @@ export async function run(config, deps = {}) {
     }
 
     // Phase 2: process the selected jobs one at a time.
+    // VRAM-aware NVENC tuning: measure free VRAM once (hardware encoder only)
+    // so each file's lookahead can be walked down to fit the surface pool.
+    let freeVramMib = null;
+    if (encoder === 'hevc_nvenc') {
+      freeVramMib = await queryFreeVramMib({ spawn });
+      if (config.debug) {
+        ui.debug(freeVramMib != null
+          ? `free VRAM: ${freeVramMib} MiB`
+          : 'free VRAM: unknown (nvidia-smi unavailable), using default lookahead');
+      }
+    }
     if (config.keep) {
       ui.info('original files will be kept after conversion (--keep)');
     }
@@ -161,6 +173,14 @@ export async function run(config, deps = {}) {
       // once the job is done (the output is then complete, not partial).
       currentOutput = output;
       currentChild = null;
+      // Hardware encoder: pick the highest lookahead that fits free VRAM.
+      // The libx265 retry below does not use lookahead, so this is NVENC-only.
+      const lookahead = encoder === 'hevc_nvenc'
+        ? chooseLookahead({ analysis, targetHeight: heightThreshold, freeVramMib })
+        : undefined;
+      if (config.debug && encoder === 'hevc_nvenc') {
+        ui.debug(`${name}: rc-lookahead ${lookahead}`);
+      }
       try {
         // Convert with a progress bar (no spinner, to avoid line contention).
         // If the hardware encoder fails, retry once with the software encoder.
@@ -170,6 +190,7 @@ export async function run(config, deps = {}) {
             analysis,
             encoder,
             targetHeight: heightThreshold,
+            lookahead,
             spawn,
             onProgress: reportProgress,
             onChild: (child) => { currentChild = child; },

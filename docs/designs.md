@@ -226,7 +226,7 @@ The builder assembles argv from these attribute-driven rules:
 | Frame rate cap | When the source frame rate exceeds 30fps (or is unknown), append `,fps=fps=30:round=near` to cap it; sources at or below 30fps pass through unchanged (never upsampled). |
 | Video bitrate | Target the source video bitrate (from the probe) so the output stays close to it. NVENC: `-b:v <source>` (`0` when unknown). libx265: ABR `-b:v <source>` when known, else CRF 23. |
 | Encoder | Always `hevc_nvenc` (assume an NVIDIA GPU is available). The builder does not probe for encoder availability. |
-| NVENC options | Only when encoder is `hevc_nvenc`: `-pix_fmt nv12 -rc vbr -preset p7 -cq 23 -qmin 22 -qmax 30 -b:v <source\|0> -rc-lookahead 48 -temporal-aq 1 -spatial-aq 1 -multipass fullres`. |
+| NVENC options | Only when encoder is `hevc_nvenc`: `-pix_fmt nv12 -rc vbr -preset p7 -cq 23 -qmin 22 -qmax 30 -b:v <source\|0> -rc-lookahead <lookahead> -temporal-aq 1 -spatial-aq 1 -multipass fullres`. `<lookahead>` defaults to 48 but is walked down a ladder to fit free VRAM — see §6.5.4. |
 | libx265 options | Only when encoder is `libx265`: `-pix_fmt yuv420p -tag:v hvc1 -preset medium` plus `-b:v <source>` (ABR) when the source bitrate is known, else `-crf 23` (hvc1 tag for Apple/QuickTime playability). |
 | Audio | Analysis-driven: if the source audio codec is already MP3 → `-c:a copy`; otherwise transcode to MP3 192k (`-c:a libmp3lame -b:a 192k`) per the project requirement. |
 | Stream mapping | `-map 0:v:0 -map 0:a?` plus `-sn` (drop subtitles) and no data/attachment streams — reference 2 style, producing a clean playable file. |
@@ -251,6 +251,37 @@ The builder assembles argv from these attribute-driven rules:
   issues.
 - The retry is per-file: a GPU failure on one file does not change the
   encoder assumed for the others.
+
+#### 6.5.4 VRAM-aware lookahead adaptation
+
+NVENC's video-memory footprint is dominated by its **surface pool** — the
+frame buffers it keeps in flight. ffmpeg forces that pool to at least
+`rc_lookahead + frameIntervalP + 5` surfaces whenever lookahead is enabled, so
+`-rc-lookahead` is the effective memory knob (a user-set `-surfaces` cap is
+overridden by the lookahead requirement). Each surface holds one NV12 frame
+(`width × height × 1.5` bytes), so the pool scales with both the lookahead
+depth and the output resolution.
+
+When another process shares the GPU (e.g. an AI container), free VRAM can drop
+below what the default options need, and NVENC then fails with `EINVAL` at
+frame 0. To keep output quality while fitting tight VRAM, `src/vram.js`:
+
+- Queries free VRAM **once per run** via
+  `nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits` (the
+  smallest value across GPUs). If `nvidia-smi` is missing or fails, VRAM is
+  unknown and the default lookahead 48 is kept.
+- Estimates the NVENC footprint for the file's scaled output dimensions:
+  `max(16, lookahead + 9)` surfaces `× width × height × 1.5` plus a fixed
+  ~250 MiB overhead (CUDA context, encoder session, multipass scratch).
+- Walks a lookahead ladder `[48, 24, 12, 6, 0]` and picks the **highest**
+  level whose estimate fits the free VRAM with a **1.5× safety margin**. If
+  even the smallest level does not fit, it uses 0 (best effort; the §6.5.3
+  libx265 fallback covers a subsequent failure).
+
+Every quality-bearing option (preset p7, multipass fullres, cq 23, source
+bitrate, resolution) is preserved — only the rate-control lookahead depth is
+reduced, trading analysis foresight for memory. `--debug` prints the detected
+free VRAM and the chosen lookahead per file.
 
 ### 6.6 `converter.js`
 
