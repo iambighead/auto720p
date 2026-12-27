@@ -637,7 +637,10 @@ test('run --fullhd queues only >1080p and transcodes to 1080p', async () => {
   // The conversion scales to 1080, not 720.
   const convertCall = spawn.calls.find((c) => c.args.join(' ').includes('-vf'));
   assert.ok(convertCall, 'expected a conversion call');
-  assert.ok(convertCall.args.join(' ').includes('scale=-2:1080'), 'expected scale to 1080');
+  assert.ok(
+    convertCall.args.join(' ').includes("scale=w='floor(iw*1080/ih/16+0.5)*16':h=1080"),
+    'expected scale to 1080',
+  );
 });
 
 test('run --fullhd prints the mode info line', async () => {

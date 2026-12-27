@@ -174,7 +174,7 @@ Reference 1 — stream-copy audio, keep all streams:
 
 ```sh
 /usr/bin/ffmpeg -i "$1" -nostdin \
-  -vf "scale=-2:720:flags=lanczos+accurate_rnd+full_chroma_int+full_chroma_inp" \
+  -vf "scale=w='floor(iw*720/ih/16+0.5)*16':h=720:flags=lanczos+accurate_rnd+full_chroma_int+full_chroma_inp" \
   -pix_fmt nv12 \
   -rc vbr \
   -c:v hevc_nvenc \
@@ -195,7 +195,7 @@ Reference 2 — AAC audio, curated stream map, faststart:
 
 ```sh
 /usr/bin/ffmpeg -i "$1" -nostdin \
-  -vf "scale=-2:720:flags=lanczos+accurate_rnd+full_chroma_int+full_chroma_inp" \
+  -vf "scale=w='floor(iw*720/ih/16+0.5)*16':h=720:flags=lanczos+accurate_rnd+full_chroma_int+full_chroma_inp" \
   -pix_fmt nv12 \
   -c:v hevc_nvenc \
   -preset p7 \
@@ -222,7 +222,7 @@ The builder assembles argv from these attribute-driven rules:
 | Concern | Rule |
 |---|---|
 | Input | `-i <input>` always; `-nostdin` always. |
-| Scale filter | Always `scale=-2:720:flags=lanczos+accurate_rnd+full_chroma_int+full_chroma_inp` (files in the queue are known >720p; `-2` keeps even width for H.265). |
+| Scale filter | Always `scale=w='floor(iw*<h>/ih/16+0.5)*16':h=<h>:flags=lanczos+accurate_rnd+full_chroma_int+full_chroma_inp` where `<h>` is the target height (720, or 1080 under `--fullhd`). Files in the queue are known to exceed the threshold. The width expression rounds the proportional width to the nearest multiple of 16 so NVENC never receives an unaligned width (an unusual source such as 2546×1082 would otherwise scale to 2542, which NVENC HEVC rejects with EINVAL); standard resolutions are already 16-aligned, so this is a no-op for them. |
 | Frame rate cap | When the source frame rate exceeds 30fps (or is unknown), append `,fps=fps=30:round=near` to cap it; sources at or below 30fps pass through unchanged (never upsampled). |
 | Video bitrate | Target the source video bitrate (from the probe) so the output stays close to it. NVENC: `-b:v <source>` (`0` when unknown). libx265: ABR `-b:v <source>` when known, else CRF 23. |
 | Encoder | Always `hevc_nvenc` (assume an NVIDIA GPU is available). The builder does not probe for encoder availability. |

@@ -25,7 +25,7 @@ test('NVENC path contains hardware options and lanczos filter', () => {
   assert.ok(joined.includes('-rc-lookahead 48'));
   assert.ok(joined.includes('-temporal-aq 1'));
   assert.ok(joined.includes('-spatial-aq 1'));
-  assert.ok(joined.includes('scale=-2:720:flags=lanczos+accurate_rnd+full_chroma_int+full_chroma_inp'));
+  assert.ok(joined.includes("scale=w='floor(iw*720/ih/16+0.5)*16':h=720:flags=lanczos+accurate_rnd+full_chroma_int+full_chroma_inp"));
   assert.ok(!joined.includes('-tag:v'), 'NVENC path should not set hvc1 tag');
   assert.ok(!joined.includes('-crf'), 'NVENC path should not use crf');
 });
@@ -43,7 +43,7 @@ test('frame rate filter is omitted when the source is at or below 30fps', () => 
   const args = buildFfmpegArgs({ analysis: slow, input: 'in.mp4', output: 'out.mp4', encoder: 'libx265' });
   const vf = args[args.indexOf('-vf') + 1];
   assert.ok(!vf.includes('fps='), `expected no fps filter for a 24fps source, got: ${vf}`);
-  assert.ok(vf.includes('scale=-2:720'), 'scale filter must still be present');
+  assert.ok(vf.includes("scale=w='floor(iw*720/ih/16+0.5)*16':h=720"), 'scale filter must still be present');
 });
 
 test('frame rate filter is applied when the source frame rate is unknown', () => {
@@ -122,9 +122,23 @@ test('input position follows -i', () => {
 test('targetHeight overrides the scale filter height (default stays 720)', () => {
   const hd = buildFfmpegArgs({ analysis: analysisAac, input: 'in.mp4', output: 'out.mp4', encoder: 'libx265', targetHeight: 1080 });
   const hdVf = hd[hd.indexOf('-vf') + 1];
-  assert.ok(hdVf.includes('scale=-2:1080'), `expected scale to 1080, got: ${hdVf}`);
+  assert.ok(hdVf.includes("scale=w='floor(iw*1080/ih/16+0.5)*16':h=1080"), `expected scale to 1080, got: ${hdVf}`);
 
   const def = buildFfmpegArgs({ analysis: analysisAac, input: 'in.mp4', output: 'out.mp4', encoder: 'libx265' });
   const defVf = def[def.indexOf('-vf') + 1];
-  assert.ok(defVf.includes('scale=-2:720'), `expected default scale to 720, got: ${defVf}`);
+  assert.ok(defVf.includes("scale=w='floor(iw*720/ih/16+0.5)*16':h=720"), `expected default scale to 720, got: ${defVf}`);
+});
+
+test('scale width is rounded to the nearest multiple of 16 for NVENC alignment', () => {
+  // The scale expression must round the proportional width to a multiple of 16
+  // so NVENC never receives an unaligned width (e.g. 2542 from a 2546x1082 source).
+  for (const targetHeight of [720, 1080]) {
+    const args = buildFfmpegArgs({ analysis: analysisAac, input: 'in.mp4', output: 'out.mp4', encoder: 'hevc_nvenc', targetHeight });
+    const vf = args[args.indexOf('-vf') + 1];
+    assert.ok(
+      vf.includes(`floor(iw*${targetHeight}/ih/16+0.5)*16`),
+      `expected 16-aligned width expression for target ${targetHeight}, got: ${vf}`,
+    );
+    assert.ok(vf.includes(`h=${targetHeight}`), `expected fixed height ${targetHeight}, got: ${vf}`);
+  }
 });

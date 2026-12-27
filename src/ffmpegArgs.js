@@ -3,7 +3,8 @@
  * No command is hardcoded — switches are chosen from the analyzed attributes.
  *
  * Decision rules (docs/designs.md §6.5.2):
- * - lanczos scale filter to the target height (720 by default, even width),
+ * - lanczos scale filter to the target height (720 by default), width rounded
+ *   to the nearest multiple of 16 so NVENC never rejects odd dimensions,
  *   frame rate capped at 30fps
  * - video bitrate targeted at the source bitrate (when known)
  * - hevc_nvenc option block vs libx265 option block depending on encoder
@@ -18,7 +19,11 @@ export function buildFfmpegArgs({ analysis, input, output, encoder, targetHeight
   // Cap the frame rate at 30fps. Only resample when the source is faster than
   // the cap (or its rate is unknown, so the cap can be enforced); sources at
   // or below 30fps pass through untouched rather than being upsampled.
-  const scaleFilter = `scale=-2:${targetHeight}:flags=lanczos+accurate_rnd+full_chroma_int+full_chroma_inp`;
+  // Width is rounded to the nearest multiple of 16 (floor(x/16+0.5)*16):
+  // NVENC HEVC rejects scaled widths that are not 16-aligned (e.g. an unusual
+  // 2546x1082 source scales to 2542, which fails with EINVAL). Standard
+  // resolutions are already 16-aligned, so this is a no-op for them.
+  const scaleFilter = `scale=w='floor(iw*${targetHeight}/ih/16+0.5)*16':h=${targetHeight}:flags=lanczos+accurate_rnd+full_chroma_int+full_chroma_inp`;
   const frameRate = video.frameRate;
   const needsFpsCap = frameRate == null || frameRate > FPS_CAP;
   const vf = needsFpsCap
