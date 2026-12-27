@@ -1,6 +1,6 @@
 {
   "name": "auto720p",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Scan a folder for MP4 videos and re-encode anything above 720p to H.265",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",

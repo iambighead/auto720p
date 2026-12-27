@@ -115,7 +115,7 @@ cursor to opt items out.
 
 ```console
 $ node src/index.js --folder ~/Videos
-auto720p v0.0.3
+auto720p v0.0.4
 i scanning /home/you/Videos for video files...
 i found 3 video file(s), probing ...
 √ clip-a.mp4 1080p / 129.5KB
