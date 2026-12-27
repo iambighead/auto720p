@@ -167,7 +167,7 @@ The program **never hardcodes a fixed ffmpeg command line**. Instead it
 analyzes each video's attributes (via `probe.js`) and constructs the full
 command from the appropriate switches and options for that file.
 
-- `buildFfmpegArgs({ analysis, input, output, encoder, progress })` →
+- `buildFfmpegArgs({ analysis, input, output, encoder, targetHeight = 720, lookahead = 48 })` →
   `string[]` (argv, no shell). Pure function, fully unit-testable.
 - `encoder` is `'hevc_nvenc'` or `'libx265'`, chosen by the caller (see
   §6.5.2 encoder selection).
