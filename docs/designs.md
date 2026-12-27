@@ -298,7 +298,9 @@ free VRAM and the chosen lookahead per file.
 - Builds argv via `buildFfmpegArgs` (§6.5), then spawns ffmpeg with it.
 - Parses `-progress pipe:1` stdout (`out_time_ms`, `progress=continue/end`)
   into a 0..1 fraction for `onProgress`, using `durationMs` from the probe
-  analysis.
+  analysis. When the duration is unknown (0) no fraction is possible, so
+  `onIndeterminate` is called as media time advances instead, and the final
+  `onProgress(1)` is skipped (there is no real total to complete).
 - Resolves on ffmpeg exit code 0; rejects with stderr tail on failure.
 - Output path = input path + `.265.mp4` (e.g. `movie.mp4` →
   `movie.mp4.265.mp4`), computed by `outputPathFor(input)` (pure, tested).
@@ -323,15 +325,18 @@ Two checks, both must pass:
 - Colors via ANSI escape codes, auto-disabled when the stream is not a TTY
   or `NO_COLOR` is set.
 - Primitives:
-  - `spinner` — start/stop/update; interval-based frame cycling
+  - `spinner` — start/stop; interval-based frame cycling
     (`⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`); used during scanning, probing, and verification.
   - `spinnerToInfo(text)` — finalize the active spinner as a settled `i` info
     line (stop the animation, then print the line). Used so the scan line spins
     while scanning and settles into an info line once the scan completes; on a
     non-TTY the spinner never drew, so this just prints the info line.
-  - `progressBar(fraction, width)` — renders `[####----] 42.0%`.
-  - `status(label, state)` — per-file result lines with color:
-    green `done`, red `failed`, yellow `skipped` (≤720p), cyan `info`.
+  - `progress(label, fraction, eta)` — in-place `[####----] 42.0%` bar with an
+    optional ETA suffix (TTY), or a milestone-only plain line when piped.
+  - `progressIndeterminate(label)` — activity indicator (label + cycling frame)
+    for when the source duration is unknown and no fraction can be computed.
+  - `status(label, state)` — per-file scan lines: red `failed` (✗), green
+    `queued` (√), or uncolored `plain` (.) for files at/below the threshold.
   - `debug(text)` — a `d`-marked line printed only under `--debug` (switch
     notices, ffmpeg commands, failure reasons, VRAM/lookahead).
 - The timer used by the spinner is injectable so tests can drive it
