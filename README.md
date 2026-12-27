@@ -178,6 +178,9 @@ or filesystem needed in unit tests).
 - **`folder not found` / `not a directory`** — check the `--folder` path.
 - **`ffmpeg failed for <file>`** — the source may be corrupt or use an
   unsupported codec. The original is kept; see the stderr tail in the message.
+- **A file seems stuck** — every `ffmpeg`/`ffprobe` call has a timeout (probe
+  60 s, encode 3x the video's play time, verify 1x play time). A hung command
+  is killed, the file is marked failed, and the original is kept.
 - **`output is not smaller than original`** — the source was already
   efficiently encoded (e.g. low-motion 720p+ H.264). The original is kept.
 - **Permission errors** — the scanned folders must be writable (outputs are

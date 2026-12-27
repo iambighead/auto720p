@@ -398,6 +398,11 @@ folder ──► scanner.js ──► [mp4/mkv paths]
 
 - Every external command failure produces a descriptive error including the
   command, the file, and the last lines of stderr.
+- Every spawned child process has a timeout so a hung command cannot block the
+  queue: ffprobe 60 s, transcode 3x the source's play time, decode verification
+  1x play time, and the nvidia-smi VRAM query 10 s. A timeout kills the child,
+  fails that file, and keeps the original. Budgets are clamped to Node's
+  `setTimeout` maximum (2^31-1 ms) so a very long video cannot overflow it.
 - A failure on one file never aborts the run; it is recorded and reported in
   the final summary. Exit code 1 if any file failed.
 - Missing/invalid `--folder`, missing binaries (spawn `ENOENT`) are detected
