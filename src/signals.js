@@ -9,6 +9,11 @@ import fs from 'node:fs';
  * (128 + SIGINT). `getPartialOutput` returns the output path currently being
  * written, or null when nothing is being written.
  *
+ * `outputComplete` (optional) reports whether the output is already fully
+ * written — encoding finished, verification running. In that case the file is
+ * not partial, so it is preserved and a "manual check required" notice is
+ * printed instead of deleting it.
+ *
  * `stopChild` (optional) halts the in-flight encoder before the file is
  * removed. `unlink`, `write`, and `exit` are injectable for tests. Returns a
  * function that removes the handlers.
@@ -16,6 +21,7 @@ import fs from 'node:fs';
 export function registerSignalCleanup({
   getPartialOutput,
   stopChild,
+  outputComplete = () => false,
   unlink = fs.unlinkSync,
   write = (msg) => process.stdout.write(msg),
   exit = (code) => process.exit(code),
@@ -29,11 +35,17 @@ export function registerSignalCleanup({
       if (typeof stopChild === 'function') stopChild();
       const partial = getPartialOutput();
       if (partial) {
-        try {
-          unlink(partial);
-          write(`\ninterrupted — removed partial output: ${partial}\n`);
-        } catch {
-          // Best effort: the file may be missing or already removed.
+        if (outputComplete()) {
+          // Encoding is done; we were verifying. The file is complete, so keep
+          // it and ask for a manual check rather than deleting good work.
+          write(`\ninterrupted — verification incomplete; output file preserved, manual check required: ${partial}\n`);
+        } else {
+          try {
+            unlink(partial);
+            write(`\ninterrupted — removed partial output: ${partial}\n`);
+          } catch {
+            // Best effort: the file may be missing or already removed.
+          }
         }
       }
       exit(130);

@@ -5,12 +5,13 @@ import { registerSignalCleanup } from '../src/signals.js';
 // Each test uses a unique event name so a leaked handler can never interfere
 // with another test; process.emit invokes the registered handler synchronously
 // without triggering any real OS signal action.
-function setup({ partial = '/v/movie.mp4.265.mp4', unlinkThrows = false } = {}) {
+function setup({ partial = '/v/movie.mp4.265.mp4', unlinkThrows = false, complete = false } = {}) {
   const state = { removed: [], written: [], exited: [], stopped: 0 };
   let current = partial;
   const unregister = registerSignalCleanup({
     getPartialOutput: () => current,
     stopChild: () => { state.stopped += 1; },
+    outputComplete: () => complete,
     unlink: (p) => {
       if (unlinkThrows) throw new Error('ENOENT');
       state.removed.push(p);
@@ -31,6 +32,21 @@ test('signal removes the partial output, prints a notice, and exits 130', () => 
     assert.equal(state.written.length, 1);
     assert.ok(state.written[0].includes('removed partial output'));
     assert.ok(state.written[0].includes('/v/movie.mp4.265.mp4'));
+    assert.deepEqual(state.exited, [130]);
+  } finally {
+    unregister();
+  }
+});
+
+test('signal during verification preserves the complete output and asks for a manual check', () => {
+  const { state, unregister } = setup({ complete: true });
+  try {
+    process.emit('SIG_TEST');
+    assert.deepEqual(state.removed, [], 'the complete output must not be deleted');
+    assert.equal(state.written.length, 1);
+    assert.ok(state.written[0].includes('verification incomplete'), 'mentions verification');
+    assert.ok(state.written[0].includes('manual check required'), 'asks for a manual check');
+    assert.ok(state.written[0].includes('/v/movie.mp4.265.mp4'), 'names the preserved file');
     assert.deepEqual(state.exited, [130]);
   } finally {
     unregister();

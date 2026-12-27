@@ -107,7 +107,9 @@ cursor to opt items out.
 > **Interruption:** if you press Ctrl+C (or send `SIGTERM`) while a video is
 > being converted, the half-written `.265.mp4` output is removed — a notice is
 > printed so you know — and the original is left untouched, so no broken file
-> is ever left behind.
+> is ever left behind. If you interrupt after encoding but while the output is
+> being verified, the (complete) `.265.mp4` is **preserved** and a notice tells
+> you to check it manually; the original is still left untouched.
 
 ### Example run
 

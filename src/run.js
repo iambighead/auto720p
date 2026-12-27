@@ -53,14 +53,18 @@ export async function run(config, deps = {}) {
   const reportCommand = (cmd) => { if (config.debug) ui.debug(cmd); };
 
   // Track the conversion in flight so an interrupting signal (Ctrl+C / TERM)
-  // can remove the half-written output before we exit.
+  // can remove the half-written output before we exit. Once encoding finishes
+  // and verification starts, the output is complete: an interrupt then keeps
+  // the file and asks for a manual check instead of deleting it.
   let currentOutput = null;
   let currentChild = null;
+  let outputComplete = false;
   const unregisterSignals = registerSignalCleanup({
     getPartialOutput: () => currentOutput,
     stopChild: () => {
       try { currentChild?.kill('SIGKILL'); } catch { /* already exited */ }
     },
+    outputComplete: () => outputComplete,
   });
 
   try {
@@ -189,6 +193,7 @@ export async function run(config, deps = {}) {
       // once the job is done (the output is then complete, not partial).
       currentOutput = output;
       currentChild = null;
+      outputComplete = false;
       // Hardware encoder: pick the highest lookahead that fits free VRAM.
       // The libx265 retry below does not use lookahead, so this is NVENC-only.
       const lookahead = encoder === 'hevc_nvenc'
@@ -234,6 +239,10 @@ export async function run(config, deps = {}) {
         }
         ui.progressDone();
 
+        // Encoding is done; from here the output file is complete. An interrupt
+        // during verification preserves it for a manual check instead of deleting.
+        outputComplete = true;
+
         ui.startSpinner(`verifying ${name}`);
         let verdict;
         try {
@@ -268,6 +277,7 @@ export async function run(config, deps = {}) {
       } finally {
         currentOutput = null;
         currentChild = null;
+        outputComplete = false;
       }
     });
 
