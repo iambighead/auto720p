@@ -76,8 +76,8 @@ export async function run(config, deps = {}) {
       if (config.fullHd) {
         ui.debug(`selecting > ${heightThreshold}p video and transcode to ${heightThreshold}p (--fullhd)`);
       }
-      if (config.keep) {
-        ui.debug('original files will be kept after conversion (--keep)');
+      if (config.remove) {
+        ui.debug('original files will be removed after conversion (--remove)');
       }
       if (config.minSize) {
         ui.debug(`files below ${formatBytes(config.minSize)} are ignored (--size)`);
@@ -271,8 +271,9 @@ export async function run(config, deps = {}) {
             // of leaving it orphaned (currentChild still points at the finished
             // conversion child until this replaces it).
             onChild: (child) => { currentChild = child; },
-            // With --keep the original is retained, so the size check is moot.
-            requireSmaller: !config.keep,
+            // Only --remove deletes the original, so the size check guards
+            // the deletion; by default the original is kept and it is moot.
+            requireSmaller: Boolean(config.remove),
             // Bound the decode check by the source's play time (1x), per spec.
             durationMs: analysis.durationMs,
             // The output must carry exactly the source's subtitle streams; a
@@ -287,7 +288,7 @@ export async function run(config, deps = {}) {
           throw new Error(`verification failed: ${verdict.reasons.join('; ')}`);
         }
 
-        if (!config.keep) await unlink(file);
+        if (config.remove) await unlink(file);
 
         // Success: keep the line, showing original -> new size.
         let newSize = null;

@@ -86,10 +86,10 @@ test('parseCliArgs parses -i / --interactive', () => {
   assert.equal(parseCliArgs(['--folder', '/v'], {}).interactive, false);
 });
 
-test('parseCliArgs parses -k / --keep', () => {
-  assert.equal(parseCliArgs(['--folder', '/v', '-k'], {}).keep, true);
-  assert.equal(parseCliArgs(['--folder', '/v', '--keep'], {}).keep, true);
-  assert.equal(parseCliArgs(['--folder', '/v'], {}).keep, false);
+test('parseCliArgs parses -r / --remove', () => {
+  assert.equal(parseCliArgs(['--folder', '/v', '-r'], {}).remove, true);
+  assert.equal(parseCliArgs(['--folder', '/v', '--remove'], {}).remove, true);
+  assert.equal(parseCliArgs(['--folder', '/v'], {}).remove, false);
 });
 
 test('parseCliArgs parses -fhd / --fullhd', () => {
@@ -138,7 +138,7 @@ test('USAGE mentions all parameters', () => {
   assert.match(USAGE, /--exclude/);
   assert.match(USAGE, /--size/);
   assert.match(USAGE, /--interactive/);
-  assert.match(USAGE, /--keep/);
+  assert.match(USAGE, /--remove/);
   assert.match(USAGE, /--fullhd/);
   assert.match(USAGE, /--debug/);
   assert.match(USAGE, /--version/);

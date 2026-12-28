@@ -17,8 +17,8 @@ const MAX_TIMEOUT_MS = 2_147_483_647;
  *     streams as the source had (expectedSubtitles); a mismatch means a
  *     stream was lost. Skipped when expectedSubtitles is null.
  *  3. size — output must be smaller than the original. Skipped when
- *     requireSmaller is false (e.g. --keep, where originals are retained
- *     regardless of the output size).
+ *     requireSmaller is false (the default keep mode, where originals are
+ *     retained regardless of the output size; only --remove deletes them).
  * Returns { ok, reasons }. spawn and stat are injectable for tests.
  * `onChild` receives the decode child as soon as it is spawned so the caller
  * can track it (e.g. to kill it on an interrupting signal instead of leaving

@@ -3,8 +3,9 @@
 [![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE)
 
 Scan a folder tree for MP4/MKV videos, re-encode anything taller than 720p down to
-720p using **H.265 video + MP3 audio**, verify the result, and delete the
-original only when the converted file is proven intact and smaller.
+720p using **H.265 video + MP3 audio**, and verify the result. The original is
+**kept by default**; with `-r` / `--remove` it is deleted only when the converted
+file is proven intact (and smaller).
 
 Written in plain JavaScript (ESM) for **Node.js v26**. Ships as a single
 [SEA](https://nodejs.org/api/single-executable-applications.html) executable
@@ -34,11 +35,12 @@ for deployment. Zero runtime dependencies.
      cannot be stored in MP4 at all, so those files are muxed to MKV instead
      — nothing is ever dropped. The video resolution strategy and the MP3
      audio strategy are identical in both containers.
-   - Verify the output: full decode with no errors, the **same number of
-     subtitle streams** as the source, **and** smaller than the original (the
-     size check is skipped with `--keep`).
-   - Only then delete the original. Failed files keep their original; with
-     `--keep` the original is always retained regardless of the output size.
+   - Verify the output: full decode with no errors and the **same number of
+     subtitle streams** as the source. With `-r` / `--remove`, also require
+     the output to be **smaller than the original**.
+   - The original is **kept by default**. With `-r` / `--remove`, it is
+     deleted only after every check passes. Failed files always keep their
+     original.
 4. Print a summary. Exit code `1` if any file failed.
 
 Re-runs are idempotent: files already ending in `.265.mp4` or `.265.mkv` are
@@ -47,10 +49,11 @@ ignored.
 With `-fhd` / `--fullhd`, the threshold becomes 1080p: only videos **taller
 than 1080p** are queued, and they are scaled to **1080p** instead of 720p.
 
-> **Safety:** the original file is only deleted after the converted file has
-> passed both integrity checks (clean full decode **and** smaller than the
-> original). If anything fails, the original is left untouched and the partial
-> output is kept for inspection. Pass `--keep` to always retain the originals.
+> **Safety:** the original file is kept by default. With `-r` / `--remove`,
+> it is only deleted after the converted file has passed every check (clean
+> full decode, same subtitle count, and smaller than the original). If
+> anything fails, the original is left untouched and the partial output is
+> kept for inspection.
 
 ## Requirements
 
@@ -80,7 +83,7 @@ node src/index.js --folder /path/to/videos --ffmpeg /usr/bin/ffmpeg --ffprobe /u
 | `--exclude`     | —                 | no       | —          | Directory to skip while scanning; repeatable. Absolute or relative to the current folder |
 | `-s, --size`    | —                 | no       | —          | Skip videos smaller than this size (not probed or queued). Suffix `G` for gigabytes, `M` for megabytes (e.g. `2G`, `500M`) |
 | `-i, --interactive` | —             | no       | —          | After scanning, pick which queued videos to process |
-| `-k, --keep`    | —                 | no       | —          | Keep the original files after conversion (skips the size check; originals are always retained) |
+| `-r, --remove`  | —                 | no       | —          | Remove the original files after conversion (by default the originals are kept; the size check applies only with this flag) |
 | `-fhd, --fullhd` | —                | no       | —          | Only queue videos taller than 1080p and transcode them to 1080p instead of 720p |
 | `-d, --debug`   | —                 | no       | —          | Print the full ffmpeg command per attempt, plus active-switch notices, failure reasons, and free-VRAM/lookahead details |
 | `-v, --version` | —                 | no       | —          | Show the version and exit |
@@ -146,7 +149,8 @@ Each finished file leaves a result line behind: a right-aligned queue number
 failure, the filename, and the original → new size. The next progress bar
 starts on the line below. A file in a subdirectory of the scanned folder shows
 its immediate parent (`xyz/file.mp4`), and the new size is highlighted in red
-when it ends up bigger than the original (possible with `--keep`).
+when it ends up bigger than the original (possible by default, where the size
+check is skipped).
 
 ## Build the single executable (SEA)
 
@@ -194,17 +198,19 @@ or filesystem needed in unit tests).
   source can also make `ffmpeg` spin without ever reporting progress; the encode
   has a 5-minute no-progress watchdog that kills it and fails the file, and the
   job line shows the filename from the moment the encode starts.
-- **`output is not smaller than original`** — the source was already
-  efficiently encoded (e.g. low-motion 720p+ H.264). The original is kept.
+- **`output is not smaller than original`** — only reported with `-r` /
+  `--remove` (the size check guards the deletion). The source was already
+  efficiently encoded (e.g. low-motion 720p+ H.264); the original is kept.
 - **Permission errors** — the scanned folders must be writable (outputs are
-  written there and originals are deleted).
+  written there; with `--remove`, originals are deleted too).
 
 ## Assumptions
 
 - Single user, single instance at a time.
 - The job queue processes one video at a time.
 - `ffmpeg`/`ffprobe` are installed and reachable, or provided via CLI/env.
-- The scanned folders are writable (outputs are written, originals deleted).
+- The scanned folders are writable (outputs are written; originals are
+  deleted only with `--remove`).
 
 ## Project layout
 

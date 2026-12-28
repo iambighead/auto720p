@@ -136,12 +136,12 @@ function statFactory() {
 
 const config = { folder: '/v', ffmpeg: 'ffmpeg', ffprobe: 'ffprobe' };
 
-test('run converts >720p, skips <=720p, deletes original after verify', async () => {
+test('run converts >720p, skips <=720p, and deletes the original with --remove', async () => {
   const ui = fakeUi();
   const unlinked = [];
   const spawn = createRunSpawn({ heights: { 'big.mp4': 1080, 'small.mp4': 480 } });
 
-  const result = await run(config, {
+  const result = await run({ ...config, remove: true }, {
     readdir: fakeReaddir(['/v/big.mp4', '/v/small.mp4']),
     spawn,
     stat: statFactory(),
@@ -164,7 +164,7 @@ test('run preserves bitmap subtitles by muxing to MKV and deletes the original',
   const unlinked = [];
   const spawn = createRunSpawn({ heights: { 'big.mkv': 1080 }, subtitleCodec: 'hdmv_pgs_subtitle' });
 
-  const result = await run(config, {
+  const result = await run({ ...config, remove: true }, {
     readdir: fakeReaddir(['/v/big.mkv']),
     spawn,
     // The .265.mkv output counts as "smaller" so the size check passes.
@@ -191,7 +191,7 @@ test('run keeps text subtitles in MP4 via mov_text when the source is MP4', asyn
   const unlinked = [];
   const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 }, subtitleCodec: 'subrip' });
 
-  const result = await run(config, {
+  const result = await run({ ...config, remove: true }, {
     readdir: fakeReaddir(['/v/big.mp4']),
     spawn,
     stat: statFactory(),
@@ -217,7 +217,7 @@ test('run keeps an MKV source in MKV with subtitles passed through', async () =>
   // are copied verbatim so the ASS styling survives.
   const spawn = createRunSpawn({ heights: { 'big.mkv': 1080 }, subtitleCodec: 'ass' });
 
-  const result = await run(config, {
+  const result = await run({ ...config, remove: true }, {
     readdir: fakeReaddir(['/v/big.mkv']),
     spawn,
     stat: async (p) => ({ size: p.endsWith('.265.mkv') ? 500 : 1000 }),
@@ -349,7 +349,7 @@ test('run retries with libx265 when NVENC conversion fails at runtime', async ()
     nvencConvertFails: true,
   });
 
-  const result = await run(config, {
+  const result = await run({ ...config, remove: true }, {
     readdir: fakeReaddir(['/v/big.mp4']),
     spawn,
     stat: statFactory(),
@@ -406,12 +406,12 @@ test('run keeps original when verification fails', async () => {
   assert.match(result.failures[0].error, /verification failed/);
 });
 
-test('run --keep retains the original even when the output is smaller', async () => {
+test('run keeps the original by default even when the output is smaller', async () => {
   const ui = fakeUi();
   const unlinked = [];
   const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 } });
 
-  const result = await run({ ...config, keep: true }, {
+  const result = await run(config, {
     readdir: fakeReaddir(['/v/big.mp4']),
     spawn,
     stat: statFactory(), // output 500 < input 1000
@@ -421,17 +421,18 @@ test('run --keep retains the original even when the output is smaller', async ()
 
   assert.equal(result.converted, 1);
   assert.equal(result.failed, 0);
-  assert.deepEqual(unlinked, [], 'original must be kept with --keep');
+  assert.deepEqual(unlinked, [], 'original must be kept by default');
 });
 
-test('run --keep succeeds even when the output is larger', async () => {
+test('run keeps the original by default even when the output is larger', async () => {
   const ui = fakeUi();
   const unlinked = [];
-  // Output larger than the input; the size check is skipped under --keep.
+  // Output larger than the input; the size check is skipped by default
+  // (only --remove deletes the original, so only --remove enforces it).
   const biggerStat = async (p) => ({ size: p.endsWith('.265.mp4') ? 2000 : 1000 });
   const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 } });
 
-  const result = await run({ ...config, keep: true }, {
+  const result = await run(config, {
     readdir: fakeReaddir(['/v/big.mp4']),
     spawn,
     stat: biggerStat,
@@ -441,7 +442,29 @@ test('run --keep succeeds even when the output is larger', async () => {
 
   assert.equal(result.converted, 1);
   assert.equal(result.failed, 0);
-  assert.deepEqual(unlinked, [], 'original must be kept with --keep');
+  assert.deepEqual(unlinked, [], 'original must be kept by default');
+});
+
+test('run --remove keeps the original when the output is not smaller', async () => {
+  const ui = fakeUi();
+  const unlinked = [];
+  // With --remove the size check guards the deletion: a larger output fails
+  // the job and the original stays.
+  const biggerStat = async (p) => ({ size: p.endsWith('.265.mp4') ? 2000 : 1000 });
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 } });
+
+  const result = await run({ ...config, remove: true }, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: biggerStat,
+    unlink: async (p) => { unlinked.push(p); },
+    ui,
+  });
+
+  assert.equal(result.converted, 0);
+  assert.equal(result.failed, 1);
+  assert.deepEqual(unlinked, [], 'original must be kept when the size check fails');
+  assert.match(result.failures[0].error, /not smaller/);
 });
 
 test('run copies audio when source is already mp3', async () => {
@@ -540,7 +563,7 @@ test('run interactive processes only the user-selected subset', async () => {
   const ui = fakeUi();
   const unlinked = [];
   const spawn = createRunSpawn({ heights: { 'a.mp4': 1080, 'b.mp4': 1080 } });
-  const result = await run({ ...config, interactive: true }, {
+  const result = await run({ ...config, interactive: true, remove: true }, {
     readdir: fakeReaddir(['/v/a.mp4', '/v/b.mp4']),
     spawn,
     stat: statFactory(),
@@ -642,7 +665,7 @@ test('run --size skips files below the threshold before probing', async () => {
   // big.mp4 = 3GB (kept), small.mp4 = 1GB (filtered out by --size 2G)
   const statBySize = async (p) => ({ size: p.endsWith('big.mp4') ? 3 * GB : 1 * GB });
 
-  const result = await run({ ...config, minSize: 2 * GB }, {
+  const result = await run({ ...config, minSize: 2 * GB, remove: true }, {
     readdir: fakeReaddir(['/v/big.mp4', '/v/small.mp4']),
     spawn,
     stat: statBySize,
@@ -714,21 +737,21 @@ test('run prints the auto720p title line first', async () => {
   assert.deepEqual(ui.events[0], ['title', `auto720p v${VERSION}`], 'title is the first line');
 });
 
-test('run prints a keep debug notice when --keep and --debug are set', async () => {
+test('run prints a remove debug notice when --remove and --debug are set', async () => {
   const ui = fakeUi();
   const spawn = createRunSpawn({ heights: { 'a.mp4': 1080 } });
-  await run({ ...config, keep: true, debug: true }, {
+  await run({ ...config, remove: true, debug: true }, {
     readdir: fakeReaddir(['/v/a.mp4']),
     spawn,
     stat: statFactory(),
     unlink: async () => {},
     ui,
   });
-  const notice = ui.events.find((e) => e[0] === 'debug' && e[1].includes('original files will be kept'));
-  assert.ok(notice, 'expected a keep notice');
+  const notice = ui.events.find((e) => e[0] === 'debug' && e[1].includes('original files will be removed'));
+  assert.ok(notice, 'expected a remove notice');
 });
 
-test('run does not print a keep notice without --keep', async () => {
+test('run does not print a remove notice without --remove', async () => {
   const ui = fakeUi();
   const spawn = createRunSpawn({ heights: { 'a.mp4': 1080 } });
   await run({ ...config, debug: true }, {
@@ -738,7 +761,7 @@ test('run does not print a keep notice without --keep', async () => {
     unlink: async () => {},
     ui,
   });
-  const notice = ui.events.find((e) => (e[0] === 'info' || e[0] === 'debug') && e[1].includes('original files will be kept'));
+  const notice = ui.events.find((e) => (e[0] === 'info' || e[0] === 'debug') && e[1].includes('original files will be removed'));
   assert.equal(notice, undefined);
 });
 
@@ -811,7 +834,7 @@ test('run spins the scan line and settles it into an info line', async () => {
 test('run lists every active switch notice before scanning starts', async () => {
   const ui = fakeUi();
   const spawn = createRunSpawn({ heights: { 'uhd.mp4': 2160 } });
-  await run({ ...config, fullHd: true, keep: true, debug: true, minSize: 500, interactive: true }, {
+  await run({ ...config, fullHd: true, remove: true, debug: true, minSize: 500, interactive: true }, {
     readdir: fakeReaddir(['/v/uhd.mp4']),
     spawn,
     stat: statFactory(),
@@ -826,7 +849,7 @@ test('run lists every active switch notice before scanning starts', async () => 
   assert.ok(scanIdx >= 0, 'expected a scanning line');
   const notices = [
     'selecting > 1080p',
-    'original files will be kept',
+    'original files will be removed',
     'are ignored',
     'interactive mode:',
   ];
@@ -840,14 +863,14 @@ test('run lists every active switch notice before scanning starts', async () => 
 test('run prints no switch notices without --debug', async () => {
   const ui = fakeUi();
   // Switches are set, but debug is off: none of the notices should appear.
-  await run({ ...config, fullHd: true, keep: true, minSize: 500 }, {
+  await run({ ...config, fullHd: true, remove: true, minSize: 500 }, {
     readdir: fakeReaddir(['/v/uhd.mp4']),
     spawn: createRunSpawn({ heights: { 'uhd.mp4': 2160 } }),
     stat: statFactory(),
     unlink: async () => {},
     ui,
   });
-  const needles = ['selecting >', 'original files will be kept', 'are ignored', 'interactive mode:'];
+  const needles = ['selecting >', 'original files will be removed', 'are ignored', 'interactive mode:'];
   for (const needle of needles) {
     assert.ok(
       !ui.events.some((e) => (e[0] === 'info' || e[0] === 'debug') && e[1].includes(needle)),
@@ -948,7 +971,7 @@ test('run --fullhd queues only >1080p and transcodes to 1080p', async () => {
   // hd.mp4 is exactly 1080 (ignored under --fullhd); uhd.mp4 is 2160 (queued).
   const spawn = createRunSpawn({ heights: { 'hd.mp4': 1080, 'uhd.mp4': 2160 } });
 
-  const result = await run({ ...config, fullHd: true }, {
+  const result = await run({ ...config, fullHd: true, remove: true }, {
     readdir: fakeReaddir(['/v/hd.mp4', '/v/uhd.mp4']),
     spawn,
     stat: statFactory(),

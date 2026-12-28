@@ -14,7 +14,7 @@ export class CliError extends Error {
 export const USAGE = `auto720p — re-encode MP4/MKV videos above 720p to H.265
 
 Usage:
-  auto720p --folder <path> [--ffmpeg <path>] [--ffprobe <path>] [--exclude <dir>] [-s <size>] [-i] [-k] [-fhd] [-d]
+  auto720p --folder <path> [--ffmpeg <path>] [--ffprobe <path>] [--exclude <dir>] [-s <size>] [-i] [-r] [-fhd] [-d]
 
 Parameters:
   -f, --folder    Root folder to scan recursively for .mp4/.mkv files (required)
@@ -26,8 +26,10 @@ Parameters:
                   queued. Suffix G for gigabytes, M for megabytes (e.g. 2G, 500M).
   -i, --interactive
                   After scanning, pick which queued videos to process
-  -k, --keep      Keep the original files after conversion instead of deleting
-                  them (the size check is skipped; originals are always kept)
+  -r, --remove    Remove the original files after conversion. By default the
+                  originals are kept; with --remove an original is deleted
+                  only after the output passes every check (the size check
+                  applies only with --remove)
   -fhd, --fullhd
                   Only queue videos taller than 1080p and transcode them to
                   1080p instead of 720p
@@ -58,7 +60,7 @@ export function parseCliArgs(argv, env = {}, cwd = process.cwd()) {
         exclude: { type: 'string', multiple: true },
         size: { type: 'string', short: 's' },
         interactive: { type: 'boolean', short: 'i' },
-        keep: { type: 'boolean', short: 'k' },
+        remove: { type: 'boolean', short: 'r' },
         fullhd: { type: 'boolean' },
         debug: { type: 'boolean', short: 'd' },
         version: { type: 'boolean', short: 'v' },
@@ -95,7 +97,7 @@ export function parseCliArgs(argv, env = {}, cwd = process.cwd()) {
     exclude: (values.exclude ?? []).map((dir) => path.resolve(cwd, dir)),
     minSize,
     interactive: Boolean(values.interactive),
-    keep: Boolean(values.keep),
+    remove: Boolean(values.remove),
     fullHd: Boolean(values.fullhd),
     debug: Boolean(values.debug),
   };

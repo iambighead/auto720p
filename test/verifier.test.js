@@ -64,7 +64,8 @@ test('verifyOutput not ok when output not smaller', async () => {
 
 test('verifyOutput skips the size check when requireSmaller is false', async () => {
   const spawn = createFakeSpawn({ code: 0, stderr: '' });
-  // Output is larger, but the size check is disabled (--keep).
+  // Output is larger, but the size check is disabled (the default keep mode;
+  // only --remove enforces it).
   const verdict = await verifyOutput('in.mp4', 'out.mp4', {
     spawn,
     stat: statFactory(500, 1000),

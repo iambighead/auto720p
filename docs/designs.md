@@ -4,8 +4,9 @@
 
 `auto720p` is a single-purpose CLI tool that scans a folder tree for MP4/MKV
 videos, re-encodes any video taller than 720p down to 720p using H.265 video
-and MP3 audio, verifies the result, and deletes the original only when the
-converted file is proven intact and smaller.
+and MP3 audio, and verifies the result. The original is kept by default; with
+`--remove` it is deleted only when the converted file is proven intact (and,
+under `--remove`, smaller).
 
 The tool is written in plain JavaScript (ESM, no TypeScript) targeting
 Node.js v26, and is packaged as a single Node SEA (Single Executable
@@ -22,9 +23,10 @@ can stay as native ESM modules bundled into one file.
 - Process the queue strictly one video at a time (sequential).
 - Re-encode with `ffmpeg`: H.265 video (`libx265`), MP3 audio
   (`libmp3lame`), output next to the original with a `.265.mp4` suffix.
-- Verify each output: decodable/playable, same subtitle-stream count as the
-  source, and smaller than the original.
-- Delete the original only after all checks pass.
+- Verify each output: decodable/playable and same subtitle-stream count as
+  the source; with `--remove`, also smaller than the original.
+- Keep the original by default; with `--remove`, delete it only after all
+  checks pass.
 - Good console UX: colors, spinners, progress bars, clear per-file status.
 - Unit-testable design; every iteration ships with passing tests.
 - Single-file SEA build for deployment.
@@ -47,8 +49,8 @@ can stay as native ESM modules bundled into one file.
   paths are supplied via CLI parameters / env vars.
 - The program runs as a single user, and only one instance runs at a time.
 - The job queue processes exactly one video at a time.
-- Filesystem is writable in the scanned folders (needed to write outputs and
-  delete originals).
+- Filesystem is writable in the scanned folders (needed to write outputs;
+  originals are deleted only with `--remove`).
 
 ## 4. Technology choices
 
@@ -70,7 +72,7 @@ no `node_modules` to embed, and keeps the build simple.
 
 ```
 auto720p --folder <path> [--ffmpeg <path>] [--ffprobe <path>] [--exclude <dir>]
-         [-s <size>] [-i] [-k] [-fhd] [-d] [-v] [-h]
+         [-s <size>] [-i] [-r] [-fhd] [-d] [-v] [-h]
 ```
 
 | Parameter   | Env var           | Required | Default    | Meaning |
@@ -81,7 +83,7 @@ auto720p --folder <path> [--ffmpeg <path>] [--ffprobe <path>] [--exclude <dir>]
 | `--exclude`     | —                 | no       | —          | Directory to skip while scanning; repeatable. Absolute or relative to the current folder |
 | `-s, --size`    | —                 | no       | —          | Skip videos smaller than this size (not probed or queued). Suffix `G`/`M` (e.g. `2G`, `500M`) |
 | `-i, --interactive` | —             | no       | —          | After scanning, pick which queued videos to process |
-| `-k, --keep`    | —                 | no       | —          | Keep the original files after conversion (skips the size check; originals are always retained) |
+| `-r, --remove`  | —                 | no       | —          | Remove the original files after conversion (by default the originals are kept; the size check applies only with this flag) |
 | `-fhd, --fullhd` | —                | no       | —          | Only queue videos taller than 1080p and transcode them to 1080p instead of 720p |
 | `-d, --debug`   | —                 | no       | —          | Print the full ffmpeg command per attempt, plus active-switch notices, failure reasons, and free-VRAM/lookahead details |
 | `-v, --version` | —                 | no       | —          | Show the version and exit |
@@ -320,7 +322,9 @@ Three checks, all must pass:
    counted with `ffprobe -show_entries stream=codec_type`). A mismatch — or an
    unverifiable count — fails the job, so the original is only deleted when
    preservation is proven. Skipped when `expectedSubtitles` is not given.
-3. **Size** — `fs.stat(output).size < fs.stat(input).size`.
+3. **Size** — `fs.stat(output).size < fs.stat(input).size`. Only enforced
+   when `requireSmaller` is true (i.e. under `--remove`, where it guards the
+   deletion); the default keep mode skips it.
 
 - `verifyOutput(input, output, { ffmpegPath, ffprobePath, spawn, stat, expectedSubtitles })` →
   `Promise<{ ok: boolean, reasons: string[] }>`.
@@ -354,7 +358,7 @@ Three checks, all must pass:
 Pipeline per invocation:
 
 1. Parse/validate CLI config (done in `index.js`, passed in).
-2. With `--debug`, announce each active switch (`--fullhd`, `--keep`, `--size`,
+2. With `--debug`, announce each active switch (`--fullhd`, `--remove`, `--size`,
    `--interactive`) as a `d` debug line before scanning. (The `--debug` notice
    itself is omitted — it would only print when debug is already on.)
 3. Scan folder → list of MP4/MKV paths. The `scanning <folder> ...` line shows
@@ -374,10 +378,10 @@ Pipeline per invocation:
    - convert with a progress bar (rate-adaptive ETA); on NVENC failure, retry
      once with `libx265`;
    - verify output (clean full decode; same subtitle-stream count as the
-     source; the size check is skipped with `--keep`);
-   - if verify ok → mark done and delete the original (retained with `--keep`);
-     otherwise keep the original and mark failed with reasons. With `--debug`,
-     the failure reason is printed prefixed by the filename.
+     source; the size check applies only with `--remove`);
+   - if verify ok → mark done; delete the original with `--remove`, otherwise
+     keep it; otherwise keep the original and mark failed with reasons. With
+     `--debug`, the failure reason is printed prefixed by the filename.
 9. Print summary: converted / skipped / failed counts, list failures.
 10. Exit code: 0 if no failures, 1 if any job failed.
 
@@ -400,7 +404,7 @@ folder ──► scanner.js ──► [mp4/mkv paths]
                               │                        └──► <name>.mp4.265.mp4
               verifier.js (decode + subtitle count + size) ──► ok?
                               │
-              ok ──► unlink original ──► summary
+              ok ──► keep original (unlink with --remove) ──► summary
 ```
 
 ## 8. Error handling
