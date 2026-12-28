@@ -259,7 +259,10 @@ export async function run(config, deps = {}) {
         // during verification preserves it for a manual check instead of deleting.
         outputComplete = true;
 
-        ui.startSpinner(`verifying ${name}`);
+        // The verification line names the new file (the output), not the
+        // source: that is the file being checked.
+        const verifyName = path.basename(output);
+        ui.startSpinner(`verifying ${verifyName}`);
         // The first progress fraction replaces the spinner with a bare
         // percentage line; with an unknown duration (or a child that emits no
         // progress at all) the spinner keeps spinning as the fallback.
@@ -269,7 +272,7 @@ export async function run(config, deps = {}) {
             verifyProgressShown = true;
             ui.stopSpinner();
           }
-          ui.progressText(`verifying ${name}`, fraction);
+          ui.progressText(`verifying ${verifyName}`, fraction);
         };
         let verdict;
         try {

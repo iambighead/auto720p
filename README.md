@@ -37,7 +37,8 @@ for deployment. Zero runtime dependencies.
      audio strategy are identical in both containers.
    - Verify the output: full decode with no errors and the **same number of
      subtitle streams** as the source. The decode check shows a live
-     percentage (`verifying name  42%`); when the duration is unknown it
+     percentage (`verifying <output name>  42%`, e.g. `verifying
+     movie.mp4.265.mp4  42%`); when the duration is unknown it
      falls back to a spinner. With `-r` / `--remove`, also require the
      output to be **smaller than the original**.
    - The original is **kept by default**. With `-r` / `--remove`, it is

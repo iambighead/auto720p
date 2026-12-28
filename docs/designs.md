@@ -387,9 +387,9 @@ Pipeline per invocation:
      once with `libx265`;
    - verify output (clean full decode; same subtitle-stream count as the
      source; the size check applies only with `--remove`). The decode check
-     shows a bare percentage line (`verifying name  42%`) as it advances;
-     with an unknown duration (or no progress output) the spinner keeps
-     spinning as the fallback;
+     shows a bare percentage line naming the output file (`verifying
+     movie.mp4.265.mp4  42%`) as it advances; with an unknown duration (or no
+     progress output) the spinner keeps spinning as the fallback;
    - if verify ok → mark done; delete the original with `--remove`, otherwise
      keep it; otherwise keep the original and mark failed with reasons. With
      `--debug`, the failure reason is printed prefixed by the filename.

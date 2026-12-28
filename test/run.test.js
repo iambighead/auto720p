@@ -370,7 +370,7 @@ test('run shows a percentage line while verifying when the duration is known', a
   const done = after.findIndex((e) => e[0] === 'progress-done');
   assert.ok(spinStop >= 0 && spinStop < pct, 'the spinner stops before the percentage line draws');
   assert.ok(done > pct, 'the percentage line is cleared when verification ends');
-  assert.equal(after[pct][1], 'verifying big.mp4');
+  assert.equal(after[pct][1], 'verifying big.mp4.265.mp4', 'the line names the output file');
   const fractions = after.filter((e) => e[0] === 'progress-text').map((e) => e[2]);
   assert.deepEqual(fractions, [0.5, 1], '50% while decoding, then completes to 100%');
 });
