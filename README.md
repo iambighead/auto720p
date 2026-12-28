@@ -79,7 +79,9 @@ skipped in the default mode.
 > anything fails, the original is left untouched and the partial output is
 > kept for inspection. A file is also **skipped with an error** when its
 > output path already exists as a symlink (e.g. planted by another user on a
-> shared folder), so ffmpeg never writes through a planted link.
+> shared folder), so ffmpeg never writes through a planted link. The input is
+> re-checked as a regular file immediately before it is read, so a file swapped
+> for a symlink after the scan is refused rather than read through.
 
 ## Requirements
 

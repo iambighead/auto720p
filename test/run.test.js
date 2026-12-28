@@ -468,8 +468,11 @@ test('run refuses to convert when the output path is a symlink', async () => {
     spawn,
     stat: statFactory(),
     // The output path already exists and is a symlink planted by another party:
-    // ffmpeg (-y) would write through it, so the job must be refused.
-    lstat: async () => ({ isSymbolicLink: () => true }),
+    // ffmpeg (-y) would write through it, so the job must be refused. The input
+    // is a regular file; only the output (.265.mp4) is the planted symlink.
+    lstat: async (p) => (p.endsWith('.265.mp4')
+      ? { isSymbolicLink: () => true, isFile: () => false }
+      : { isSymbolicLink: () => false, isFile: () => true }),
     unlink: async (p) => { unlinked.push(p); },
     ui,
   });
@@ -501,8 +504,8 @@ test('run converts when the output path exists but is not a symlink', async () =
     spawn,
     stat: statFactory(),
     // A regular file already sits at the output path (e.g. a previous run):
-    // it is overwritten (-y), not refused.
-    lstat: async () => ({ isSymbolicLink: () => false }),
+    // it is overwritten (-y), not refused. Both input and output are regular.
+    lstat: async () => ({ isSymbolicLink: () => false, isFile: () => true }),
     unlink: async (p) => { unlinked.push(p); },
     ui,
   });
@@ -511,6 +514,62 @@ test('run converts when the output path exists but is not a symlink', async () =
   assert.equal(result.failed, 0);
   const convertCalls = spawn.calls.filter((c) => c.args.join(' ').includes('hevc_nvenc'));
   assert.equal(convertCalls.length, 1, 'the conversion ran');
+});
+
+test('run refuses to probe when the input is a symlink', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 } });
+
+  const result = await run(config, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    // The input was swapped for a symlink after the scan: probing it would read
+    // through the link, so the job must be refused before ffprobe runs.
+    lstat: async () => ({ isSymbolicLink: () => true, isFile: () => false }),
+    ui,
+  });
+
+  assert.equal(result.converted, 0);
+  assert.equal(result.failed, 1);
+  assert.match(result.failures[0].error, /not a regular file/);
+  // ffprobe was never invoked on the symlinked input.
+  const probeCalls = spawn.calls.filter((c) => c.args.join(' ').includes('-show_entries'));
+  assert.equal(probeCalls.length, 0, 'ffprobe was never invoked');
+});
+
+test('run refuses to convert when the input is swapped to a symlink after probing', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 } });
+  // The input is a regular file when probed but swapped to a symlink before
+  // conversion (the TOCTOU window); the convert-time re-validation must catch it.
+  let inputChecks = 0;
+
+  const result = await run(config, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    lstat: async (p) => {
+      if (p === '/v/big.mp4') {
+        inputChecks += 1;
+        return inputChecks === 1
+          ? { isSymbolicLink: () => false, isFile: () => true }  // probe: regular
+          : { isSymbolicLink: () => true, isFile: () => false }; // convert: symlink
+      }
+      return { isSymbolicLink: () => false, isFile: () => true }; // output: regular
+    },
+    ui,
+  });
+
+  assert.equal(result.converted, 0);
+  assert.equal(result.failed, 1);
+  assert.match(result.failures[0].error, /not a regular file/);
+  // ffmpeg was never invoked on the swapped input (no conversion, no verify).
+  const convertCalls = spawn.calls.filter((c) => {
+    const j = c.args.join(' ');
+    return !j.includes('-show_entries') && !j.includes('-f null') && !j.includes('--query-gpu');
+  });
+  assert.equal(convertCalls.length, 0, 'ffmpeg conversion was never invoked');
 });
 
 test('run keeps the original by default even when the output is smaller', async () => {

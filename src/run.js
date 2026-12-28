@@ -53,6 +53,26 @@ export async function run(config, deps = {}) {
   // With --debug, report the full ffmpeg command for each conversion attempt.
   const reportCommand = (cmd) => { if (config.debug) ui.debug(cmd); };
 
+  // Re-validate the input is still a regular file right before ffprobe/ffmpeg
+  // read it. The scanner skips symlinks, but on a folder another party can
+  // write (shared/NAS) the file could be swapped for a symlink in the window
+  // between scan and use, pointing the read at a target outside the folder.
+  // lstat (not stat) so a planted link is seen as a link; ENOENT (the file
+  // vanished) is left for the probe/convert to report. shortcut: this narrows
+  // the check/use race to the instant before spawn but cannot close it — a
+  // true fix needs opening with O_NOFOLLOW and handing ffmpeg the descriptor.
+  async function assertRegularFile(file) {
+    let stats = null;
+    try {
+      stats = await lstat(file);
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw err;
+    }
+    if (stats && !stats.isFile()) {
+      throw new Error(`refusing to convert: input is not a regular file (${file})`);
+    }
+  }
+
   // Track the conversion in flight so an interrupting signal (Ctrl+C / TERM)
   // can remove the half-written output before we exit. Once encoding finishes
   // and verification starts, the output is complete: an interrupt then keeps
@@ -131,6 +151,7 @@ export async function run(config, deps = {}) {
       ui.startSpinner(`probing ${name}`);
       let analysis;
       try {
+        await assertRegularFile(file);
         analysis = await analyzeVideo(file, { ffprobePath: ffprobe, spawn });
       } catch (err) {
         ui.stopSpinner();
@@ -235,6 +256,9 @@ export async function run(config, deps = {}) {
         ui.debug(`${name}: rc-lookahead ${lookahead}`);
       }
       try {
+        // Re-validate the input is still a regular file: it could have been
+        // swapped for a symlink since the scan (see assertRegularFile above).
+        await assertRegularFile(file);
         // Refuse to write through a symlink planted at the output path: ffmpeg
         // runs with -y and would follow the link, overwriting its target —
         // possibly a file outside the scanned folder. lstat (not stat) so a

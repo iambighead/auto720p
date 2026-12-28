@@ -339,6 +339,14 @@ free VRAM and the chosen lookahead per file.
   name to overwrite a file outside the scanned folder. `lstat` (not `stat`) is
   used so a planted link is seen as a link; a missing output (`ENOENT`) is the
   normal case and proceeds.
+- The input is re-validated as a regular file immediately before ffprobe and
+  ffmpeg read it: `run.js` `lstat`s the input and refuses the job when it is no
+  longer a regular file. The scanner skips symlinks, but on a folder another
+  party can write (shared/NAS) the file could be swapped for a symlink in the
+  window between scan and use, pointing the read at a target outside the folder.
+  This narrows the check/use race to the instant before spawn but cannot close
+  it — a true fix needs opening with `O_NOFOLLOW` and handing ffmpeg the
+  descriptor. A vanished input (`ENOENT`) is left for the probe/convert to report.
 
 ### 6.7 `verifier.js`
 
