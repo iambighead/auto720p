@@ -93,9 +93,11 @@ export async function queryFreeVramMib({
 /**
  * Output dimensions the scale filter produces for a source at targetHeight:
  * width rounded to the nearest multiple of 16 (mirrors the scale expression),
- * height fixed at targetHeight. Used to size the surface pool.
+ * height fixed at targetHeight. Mirror mode (targetHeight null) keeps the
+ * source dimensions unchanged. Used to size the surface pool.
  */
 export function scaledDimensions(width, height, targetHeight) {
+  if (targetHeight == null) return { width, height };
   const w = Math.floor((width * targetHeight / height) / 16 + 0.5) * 16;
   return { width: w, height: targetHeight };
 }

@@ -76,6 +76,9 @@ export async function run(config, deps = {}) {
       if (config.fullHd) {
         ui.debug(`selecting > ${heightThreshold}p video and transcode to ${heightThreshold}p (--fullhd)`);
       }
+      if (config.mirror) {
+        ui.debug(`mirror mode: re-encoding at the original resolution (H.265 + MP3 only, no downscaling), selecting videos at or above ${heightThreshold}p (--mirror)`);
+      }
       if (config.remove) {
         ui.debug('original files will be removed after conversion (--remove)');
       }
@@ -132,7 +135,13 @@ export async function run(config, deps = {}) {
       const size = formatBytes(analysis.sizeBytes);
       const detail = size ? `${analysis.video.height}p / ${size}` : `${analysis.video.height}p`;
 
-      if (analysis.video.height <= heightThreshold) {
+      // Mirror mode queues videos AT OR ABOVE the threshold (they are
+      // re-encoded at their own resolution); the default mode queues videos
+      // strictly ABOVE it (they get downscaled to the threshold).
+      const heightQualifies = config.mirror
+        ? analysis.video.height >= heightThreshold
+        : analysis.video.height > heightThreshold;
+      if (!heightQualifies) {
         skipped += 1;
         ui.status(name, 'plain', detail);
         continue;
@@ -205,10 +214,14 @@ export async function run(config, deps = {}) {
       currentOutput = output;
       currentChild = null;
       outputComplete = false;
+      // Mirror mode re-encodes at the source resolution: a null target height
+      // tells the builder to omit the video filter entirely (no scaling, no
+      // fps cap — only the codecs change).
+      const targetHeight = config.mirror ? null : heightThreshold;
       // Hardware encoder: pick the highest lookahead that fits free VRAM.
       // The libx265 retry below does not use lookahead, so this is NVENC-only.
       const lookahead = encoder === 'hevc_nvenc'
-        ? chooseLookahead({ analysis, targetHeight: heightThreshold, freeVramMib })
+        ? chooseLookahead({ analysis, targetHeight, freeVramMib })
         : undefined;
       if (config.debug && encoder === 'hevc_nvenc') {
         ui.debug(`${name}: rc-lookahead ${lookahead}`);
@@ -224,7 +237,7 @@ export async function run(config, deps = {}) {
             ffmpegPath: ffmpeg,
             analysis,
             encoder,
-            targetHeight: heightThreshold,
+            targetHeight,
             lookahead,
             spawn,
             onStarted: () => ui.progressIndeterminate(progressLabel),
@@ -244,7 +257,7 @@ export async function run(config, deps = {}) {
             ffmpegPath: ffmpeg,
             analysis,
             encoder: 'libx265',
-            targetHeight: heightThreshold,
+            targetHeight,
             spawn,
             onStarted: () => ui.progressIndeterminate(progressLabel),
             onProgress: reportProgress,

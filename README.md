@@ -5,7 +5,9 @@
 Scan a folder tree for MP4/MKV videos, re-encode anything taller than 720p down to
 720p using **H.265 video + MP3 audio**, and verify the result. The original is
 **kept by default**; with `-r` / `--remove` it is deleted only when the converted
-file is proven intact (and smaller).
+file is proven intact (and smaller). With `-m` / `--mirror`, videos are
+re-encoded at their **original resolution** — codec-only transcode to H.265 +
+MP3, no downscaling.
 
 Written in plain JavaScript (ESM) for **Node.js v26**. Ships as a single
 [SEA](https://nodejs.org/api/single-executable-applications.html) executable
@@ -15,7 +17,8 @@ for deployment. Zero runtime dependencies.
 
 1. Recursively scan `--folder` for `*.mp4` and `*.mkv` files.
 2. Probe each file with `ffprobe`. Files **≤ 720p** are skipped; files
-   **> 720p** are queued.
+   **> 720p** are queued. With `-m` / `--mirror` the threshold is inclusive:
+   files **≥ 720p** are queued (and **≥ 1080p** with `--fullhd`).
 3. Process the queue **one video at a time**:
    - Build an ffmpeg command from the file's analyzed attributes (never a
      hardcoded command). The command assumes an NVIDIA GPU and uses the
@@ -26,7 +29,10 @@ for deployment. Zero runtime dependencies.
      preserved, only the rate-control analysis depth is reduced when the GPU is
      shared with other workloads.
    - Scale to 720p (lanczos), H.265 video, MP3 audio (copied when the source
-     is already MP3), subtitles preserved, `+faststart`.
+     is already MP3), subtitles preserved, `+faststart`. In mirror mode
+     (`-m` / `--mirror`) there is no scaling and no frame-rate cap — the
+     output keeps the source's exact resolution and frame rate, and only the
+     codecs change.
    - Output container follows the source: an **MKV source stays MKV**
      (`<name>.mkv.265.mkv`) and every subtitle stream is copied verbatim, so
      ASS styling (and bitmap subs like PGS) survive untouched. An **MP4
@@ -51,6 +57,13 @@ ignored.
 
 With `-fhd` / `--fullhd`, the threshold becomes 1080p: only videos **taller
 than 1080p** are queued, and they are scaled to **1080p** instead of 720p.
+
+With `-m` / `--mirror`, the transcode is **codec-only**: the output keeps the
+source's exact resolution and frame rate (no scale filter, no fps cap) and
+only the codecs change — H.265 video, MP3 audio. Queueing becomes inclusive:
+videos **at or above** the threshold are processed (≥ 720p by default,
+≥ 1080p with `--fullhd`), so a 720p file is re-encoded in mirror mode but
+skipped in the default mode.
 
 > **Safety:** the original file is kept by default. With `-r` / `--remove`,
 > it is only deleted after the converted file has passed every check (clean
@@ -88,6 +101,7 @@ node src/index.js --folder /path/to/videos --ffmpeg /usr/bin/ffmpeg --ffprobe /u
 | `-i, --interactive` | —             | no       | —          | After scanning, pick which queued videos to process |
 | `-r, --remove`  | —                 | no       | —          | Remove the original files after conversion (by default the originals are kept; the size check applies only with this flag) |
 | `-fhd, --fullhd` | —                | no       | —          | Only queue videos taller than 1080p and transcode them to 1080p instead of 720p |
+| `-m, --mirror`  | —                 | no       | —          | Mirror mode: re-encode at the original resolution (no downscaling, no frame-rate cap) with H.265 video and MP3 audio only; queueing becomes inclusive (≥ 720p, or ≥ 1080p with `--fullhd`) |
 | `-d, --debug`   | —                 | no       | —          | Print the full ffmpeg command per attempt, plus active-switch notices, failure reasons, and free-VRAM/lookahead details |
 | `-v, --version` | —                 | no       | —          | Show the version and exit |
 | `-h, --help`    | —                 | no       | —          | Show help |

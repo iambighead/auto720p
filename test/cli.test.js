@@ -98,6 +98,12 @@ test('parseCliArgs parses -fhd / --fullhd', () => {
   assert.equal(parseCliArgs(['--folder', '/v'], {}).fullHd, false);
 });
 
+test('parseCliArgs parses -m / --mirror', () => {
+  assert.equal(parseCliArgs(['--folder', '/v', '-m'], {}).mirror, true);
+  assert.equal(parseCliArgs(['--folder', '/v', '--mirror'], {}).mirror, true);
+  assert.equal(parseCliArgs(['--folder', '/v'], {}).mirror, false);
+});
+
 test('parseCliArgs parses -d / --debug', () => {
   assert.equal(parseCliArgs(['--folder', '/v', '-d'], {}).debug, true);
   assert.equal(parseCliArgs(['--folder', '/v', '--debug'], {}).debug, true);
@@ -140,6 +146,7 @@ test('USAGE mentions all parameters', () => {
   assert.match(USAGE, /--interactive/);
   assert.match(USAGE, /--remove/);
   assert.match(USAGE, /--fullhd/);
+  assert.match(USAGE, /--mirror/);
   assert.match(USAGE, /--debug/);
   assert.match(USAGE, /--version/);
 });

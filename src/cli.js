@@ -14,7 +14,7 @@ export class CliError extends Error {
 export const USAGE = `auto720p — re-encode MP4/MKV videos above 720p to H.265
 
 Usage:
-  auto720p --folder <path> [--ffmpeg <path>] [--ffprobe <path>] [--exclude <dir>] [-s <size>] [-i] [-r] [-fhd] [-d]
+  auto720p --folder <path> [--ffmpeg <path>] [--ffprobe <path>] [--exclude <dir>] [-s <size>] [-i] [-r] [-fhd] [-m] [-d]
 
 Parameters:
   -f, --folder    Root folder to scan recursively for .mp4/.mkv files (required)
@@ -33,6 +33,10 @@ Parameters:
   -fhd, --fullhd
                   Only queue videos taller than 1080p and transcode them to
                   1080p instead of 720p
+  -m, --mirror    Mirror mode: re-encode at the original resolution (no
+                  downscaling, no frame-rate cap) with H.265 video and MP3
+                  audio only. Queueing becomes inclusive: videos at or above
+                  the threshold (720p, or 1080p with --fullhd) are processed
   -d, --debug     Print the full ffmpeg command for each conversion
   -v, --version   Show the version and exit
   -h, --help      Show this help
@@ -62,6 +66,7 @@ export function parseCliArgs(argv, env = {}, cwd = process.cwd()) {
         interactive: { type: 'boolean', short: 'i' },
         remove: { type: 'boolean', short: 'r' },
         fullhd: { type: 'boolean' },
+        mirror: { type: 'boolean', short: 'm' },
         debug: { type: 'boolean', short: 'd' },
         version: { type: 'boolean', short: 'v' },
         help: { type: 'boolean', short: 'h' },
@@ -99,6 +104,7 @@ export function parseCliArgs(argv, env = {}, cwd = process.cwd()) {
     interactive: Boolean(values.interactive),
     remove: Boolean(values.remove),
     fullHd: Boolean(values.fullhd),
+    mirror: Boolean(values.mirror),
     debug: Boolean(values.debug),
   };
 }

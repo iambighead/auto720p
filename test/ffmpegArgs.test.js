@@ -229,6 +229,26 @@ test('targetHeight overrides the scale filter height (default stays 720)', () =>
   assert.ok(defVf.includes("scale=w='floor(iw*720/ih/16+0.5)*16':h=720"), `expected default scale to 720, got: ${defVf}`);
 });
 
+test('mirror mode (targetHeight null) omits the video filter entirely', () => {
+  // Mirror mode re-encodes at the source resolution: no scale filter and no
+  // fps cap (the 60fps source is left untouched); only the codecs change.
+  const args = buildFfmpegArgs({ analysis: analysisAac, input: 'in.mp4', output: 'out.mp4', encoder: 'libx265', targetHeight: null });
+  const joined = args.join(' ');
+  assert.ok(!args.includes('-vf'), `mirror mode must not pass -vf, got: ${joined}`);
+  assert.ok(!joined.includes('scale='), 'no scale filter in mirror mode');
+  assert.ok(!joined.includes('fps='), 'no fps cap in mirror mode');
+  // The codecs still apply.
+  assert.ok(args.includes('libx265'), 'video still re-encoded to H.265');
+  assert.ok(args.includes('libmp3lame'), 'audio still transcoded to MP3');
+});
+
+test('mirror mode keeps the NVENC encoder options', () => {
+  const args = buildFfmpegArgs({ analysis: analysisAac, input: 'in.mp4', output: 'out.mp4', encoder: 'hevc_nvenc', targetHeight: null });
+  assert.ok(!args.includes('-vf'), 'no video filter in mirror mode');
+  assert.ok(args.includes('hevc_nvenc'));
+  assert.ok(args.includes('-rc-lookahead'), 'lookahead still applies');
+});
+
 test('scale width is rounded to the nearest multiple of 16 for NVENC alignment', () => {
   // The scale expression must round the proportional width to a multiple of 16
   // so NVENC never receives an unaligned width (e.g. 2542 from a 2546x1082 source).

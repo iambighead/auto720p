@@ -6,7 +6,10 @@
 videos, re-encodes any video taller than 720p down to 720p using H.265 video
 and MP3 audio, and verifies the result. The original is kept by default; with
 `--remove` it is deleted only when the converted file is proven intact (and,
-under `--remove`, smaller).
+under `--remove`, smaller). With `--mirror`, the transcode is codec-only: the
+output keeps the source's exact resolution and frame rate (no scaling, no fps
+cap) and only the codecs change, with inclusive threshold filtering (videos
+at or above the threshold are queued).
 
 The tool is written in plain JavaScript (ESM, no TypeScript) targeting
 Node.js v26, and is packaged as a single Node SEA (Single Executable
@@ -19,7 +22,7 @@ can stay as native ESM modules bundled into one file.
 
 - Recursively find `*.mp4` and `*.mkv` files under a user-specified folder.
 - Detect resolution with `ffprobe`; enqueue files whose height is greater
-  than 720 pixels.
+  than 720 pixels (inclusive — at or above — under `--mirror`).
 - Process the queue strictly one video at a time (sequential).
 - Re-encode with `ffmpeg`: H.265 video (`libx265`), MP3 audio
   (`libmp3lame`), output next to the original with a `.265.mp4` suffix.
@@ -72,7 +75,7 @@ no `node_modules` to embed, and keeps the build simple.
 
 ```
 auto720p --folder <path> [--ffmpeg <path>] [--ffprobe <path>] [--exclude <dir>]
-         [-s <size>] [-i] [-r] [-fhd] [-d] [-v] [-h]
+         [-s <size>] [-i] [-r] [-fhd] [-m] [-d] [-v] [-h]
 ```
 
 | Parameter   | Env var           | Required | Default    | Meaning |
@@ -85,6 +88,7 @@ auto720p --folder <path> [--ffmpeg <path>] [--ffprobe <path>] [--exclude <dir>]
 | `-i, --interactive` | —             | no       | —          | After scanning, pick which queued videos to process |
 | `-r, --remove`  | —                 | no       | —          | Remove the original files after conversion (by default the originals are kept; the size check applies only with this flag) |
 | `-fhd, --fullhd` | —                | no       | —          | Only queue videos taller than 1080p and transcode them to 1080p instead of 720p |
+| `-m, --mirror`  | —                 | no       | —          | Mirror mode: re-encode at the original resolution (no downscaling, no frame-rate cap) with H.265 video and MP3 audio only; queueing becomes inclusive (≥ 720p, or ≥ 1080p with `--fullhd`) |
 | `-d, --debug`   | —                 | no       | —          | Print the full ffmpeg command per attempt, plus active-switch notices, failure reasons, and free-VRAM/lookahead details |
 | `-v, --version` | —                 | no       | —          | Show the version and exit |
 | `-h, --help`    | —                 | no       | —          | Show help |
@@ -172,6 +176,8 @@ command from the appropriate switches and options for that file.
 
 - `buildFfmpegArgs({ analysis, input, output, encoder, targetHeight = 720, lookahead = 48 })` →
   `string[]` (argv, no shell). Pure function, fully unit-testable.
+  `targetHeight: null` selects mirror mode: no video filter at all (no scale,
+  no fps cap) — the output keeps the source's exact resolution and frame rate.
 - `encoder` is `'hevc_nvenc'` or `'libx265'`, chosen by the caller (see
   §6.5.2 encoder selection).
 
@@ -233,8 +239,8 @@ The builder assembles argv from these attribute-driven rules:
 | Concern | Rule |
 |---|---|
 | Input | `-i <input>` always; `-nostdin` always. |
-| Scale filter | Always `scale=w='floor(iw*<h>/ih/16+0.5)*16':h=<h>:flags=lanczos+accurate_rnd+full_chroma_int+full_chroma_inp` where `<h>` is the target height (720, or 1080 under `--fullhd`). Files in the queue are known to exceed the threshold. The width expression rounds the proportional width to the nearest multiple of 16 so NVENC never receives an unaligned width (an unusual source such as 2546×1082 would otherwise scale to 2542, which NVENC HEVC rejects with EINVAL); standard resolutions are already 16-aligned, so this is a no-op for them. |
-| Frame rate cap | When the source frame rate exceeds 30fps (or is unknown), append `,fps=fps=30:round=near` to cap it; sources at or below 30fps pass through unchanged (never upsampled). |
+| Scale filter | Always `scale=w='floor(iw*<h>/ih/16+0.5)*16':h=<h>:flags=lanczos+accurate_rnd+full_chroma_int+full_chroma_inp` where `<h>` is the target height (720, or 1080 under `--fullhd`). Files in the queue are known to exceed the threshold. The width expression rounds the proportional width to the nearest multiple of 16 so NVENC never receives an unaligned width (an unusual source such as 2546×1082 would otherwise scale to 2542, which NVENC HEVC rejects with EINVAL); standard resolutions are already 16-aligned, so this is a no-op for them. **Mirror mode** (`--mirror`, target height `null`): no scale filter at all — the output keeps the source's exact resolution (no 16-alignment rounding either). |
+| Frame rate cap | When the source frame rate exceeds 30fps (or is unknown), append `,fps=fps=30:round=near` to cap it; sources at or below 30fps pass through unchanged (never upsampled). **Mirror mode**: no fps cap — the frame rate is untouched, only the codecs change. |
 | Video bitrate | Target the source video bitrate (from the probe) so the output stays close to it. NVENC: `-b:v <source>` (`0` when unknown). libx265: ABR `-b:v <source>` when known, else CRF 23. |
 | Encoder | Always `hevc_nvenc` (assume an NVIDIA GPU is available). The builder does not probe for encoder availability. |
 | NVENC options | Only when encoder is `hevc_nvenc`: `-pix_fmt nv12 -rc vbr -preset p7 -cq 23 -qmin 22 -qmax 30 -b:v <source\|0> -rc-lookahead <lookahead> -temporal-aq 1 -spatial-aq 1 -multipass fullres`. `<lookahead>` defaults to 48 but is walked down a ladder to fit free VRAM — see §6.5.4. |
@@ -296,7 +302,9 @@ free VRAM and the chosen lookahead per file.
 
 ### 6.6 `converter.js`
 
-- `convertTo720p(input, output, { ffmpegPath, spawn, onProgress, durationMs })`.
+- `convertTo720p(input, output, { ffmpegPath, analysis, encoder, targetHeight,
+  lookahead, spawn, onProgress, onIndeterminate, timeoutMs })`.
+  `targetHeight: null` selects mirror mode (no video filter — see §6.5).
 - Builds argv via `buildFfmpegArgs` (§6.5), then spawns ffmpeg with it.
 - Parses `-progress pipe:1` stdout (`out_time_ms`, `progress=continue/end`)
   into a 0..1 fraction for `onProgress`, using `durationMs` from the probe
@@ -368,16 +376,20 @@ Three checks, all must pass:
 Pipeline per invocation:
 
 1. Parse/validate CLI config (done in `index.js`, passed in).
-2. With `--debug`, announce each active switch (`--fullhd`, `--remove`, `--size`,
-   `--interactive`) as a `d` debug line before scanning. (The `--debug` notice
-   itself is omitted — it would only print when debug is already on.)
+2. With `--debug`, announce each active switch (`--fullhd`, `--mirror`,
+   `--remove`, `--size`, `--interactive`) as a `d` debug line before scanning.
+   (The `--debug` notice itself is omitted — it would only print when debug is
+   already on.)
 3. Scan folder → list of MP4/MKV paths. The `scanning <folder> ...` line shows
    a spinner while scanning, then settles into an `i` info line; print
    `found N video file(s), probing ...`.
 4. For each file (sequentially, with a spinner): apply the `--size` filter
    (files below the threshold are skipped before probing), then probe height.
-   - height ≤ threshold (720, or 1080 with `--fullhd`) → mark skipped.
-   - height > threshold → add to queue.
+   - Default mode (exclusive): height ≤ threshold (720, or 1080 with
+     `--fullhd`) → mark skipped; height > threshold → add to queue.
+   - Mirror mode (`--mirror`, inclusive): height < threshold → mark skipped;
+     height ≥ threshold → add to queue (a video exactly at the threshold is
+     re-encoded at its own resolution).
 5. If the queue is empty, print `no qualified video files found` and exit 0 —
    before the interactive step, so it applies with or without `-i`.
 6. With `-i` / `--interactive`, let the user pick which queued videos to
@@ -411,7 +423,7 @@ folder ──► scanner.js ──► [mp4/mkv paths]
                               │
               probe.js (ffprobe) ──► Analysis (streams, duration)
                               │
-              height > 720 ──► queue.js (FIFO)
+              height > 720 (≥ 720 with --mirror) ──► queue.js (FIFO)
                               │
               ffmpegArgs.js (analysis ──► argv) ──► converter.js (ffmpeg)
                               │                        └──► <name>.mp4.265.mp4

@@ -89,6 +89,13 @@ test('scaledDimensions mirrors the 16-aligned scale filter', () => {
   assert.deepEqual(scaledDimensions(3840, 2160, 1080), { width: 1920, height: 1080 });
 });
 
+test('scaledDimensions keeps the source dimensions in mirror mode (null target)', () => {
+  // Mirror mode does not scale: the exact source dimensions are used, with no
+  // 16-alignment rounding (an unusual width is kept as-is).
+  assert.deepEqual(scaledDimensions(2546, 1082, null), { width: 2546, height: 1082 });
+  assert.deepEqual(scaledDimensions(1920, 1080, null), { width: 1920, height: 1080 });
+});
+
 test('estimateNvencVramMib grows with lookahead and resolution', () => {
   const base = estimateNvencVramMib({ width: 1280, height: 720, lookahead: 48 });
   const lowerLa = estimateNvencVramMib({ width: 1280, height: 720, lookahead: 0 });
@@ -107,6 +114,20 @@ test('chooseLookahead keeps 48 when VRAM is ample', () => {
   const analysis = { video: { width: 1920, height: 1080 } };
   // 8000 MiB free is far more than any level needs.
   assert.equal(chooseLookahead({ analysis, targetHeight: 720, freeVramMib: 8000 }), 48);
+});
+
+test('chooseLookahead sizes the pool at the source resolution in mirror mode', () => {
+  const analysis = { video: { width: 1920, height: 1080 } };
+  // Mirror mode (null target): the estimate uses the full 1920x1080 frame, so
+  // tight VRAM walks the ladder down further than a 720p target would.
+  const needMirror = (la) => estimateNvencVramMib({ width: 1920, height: 1080, lookahead: la });
+  assert.equal(
+    chooseLookahead({ analysis, targetHeight: null, freeVramMib: Math.ceil(needMirror(24) * 1.5) }),
+    24,
+  );
+  // The same VRAM would have kept 48 at a 720p target (smaller frame).
+  const need720 = (la) => estimateNvencVramMib({ width: 1280, height: 720, lookahead: la });
+  assert.ok(needMirror(24) > need720(48), 'a 1080p frame needs more than a 720p frame');
 });
 
 test('chooseLookahead walks the ladder down as VRAM tightens', () => {

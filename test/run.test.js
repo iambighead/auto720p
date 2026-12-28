@@ -1059,6 +1059,91 @@ test('run --fullhd prints the mode debug notice', async () => {
   assert.match(notice[1], /transcode to 1080p/);
 });
 
+// --- Mirror mode (-m / --mirror) ---
+
+/** The conversion call: anything that is not a probe, decode check, or smi query. */
+const isConvertCall = (c) => {
+  const j = c.args.join(' ');
+  return !j.includes('-show_entries') && !j.includes('-f null') && !j.includes('--query-gpu');
+};
+
+test('run --mirror queues a video exactly at the threshold (inclusive)', async () => {
+  const ui = fakeUi();
+  // 720p is exactly the default threshold: skipped in the default (exclusive)
+  // mode, queued in mirror mode.
+  const spawn = createRunSpawn({ heights: { 'exact.mp4': 720 } });
+  const result = await run({ ...config, mirror: true }, {
+    readdir: fakeReaddir(['/v/exact.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  assert.equal(result.converted, 1, 'a 720p video is queued in mirror mode');
+});
+
+test('run skips a video exactly at the threshold by default (exclusive)', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'exact.mp4': 720 } });
+  const result = await run(config, {
+    readdir: fakeReaddir(['/v/exact.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  assert.equal(result.converted, 0, 'a 720p video is not queued in the default mode');
+  assert.equal(result.skipped, 1);
+});
+
+test('run --mirror re-encodes at the source resolution (no video filter)', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 } });
+  const result = await run({ ...config, mirror: true }, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  assert.equal(result.converted, 1);
+  const convertCall = spawn.calls.find(isConvertCall);
+  assert.ok(convertCall, 'expected a conversion call');
+  const joined = convertCall.args.join(' ');
+  assert.ok(!joined.includes('-vf'), `mirror mode must not apply a video filter, got: ${joined}`);
+  assert.ok(!joined.includes('scale='), 'no scale filter in mirror mode');
+  assert.ok(joined.includes('hevc_nvenc'), 'video still re-encoded');
+});
+
+test('run --mirror --fullhd queues 1080p and skips 720p', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'hd.mp4': 1080, 'sd.mp4': 720 } });
+  const result = await run({ ...config, mirror: true, fullHd: true }, {
+    readdir: fakeReaddir(['/v/hd.mp4', '/v/sd.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  assert.equal(result.converted, 1, '1080p is queued at the inclusive threshold');
+  assert.equal(result.skipped, 1, '720p is below the 1080p threshold');
+});
+
+test('run --mirror prints the mode debug notice', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 } });
+  await run({ ...config, mirror: true, debug: true }, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  const notice = ui.events.find((e) => e[0] === 'debug' && e[1].includes('mirror mode:'));
+  assert.ok(notice, 'expected the --mirror debug notice');
+  assert.match(notice[1], /at or above 720p/);
+});
+
 // --- VRAM-aware lookahead adaptation ---
 
 /** Extract the -rc-lookahead value from the NVENC conversion call. */
