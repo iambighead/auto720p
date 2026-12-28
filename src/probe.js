@@ -76,6 +76,32 @@ export async function analyzeVideo(file, {
 }
 
 /**
+ * Count the subtitle streams in a file with ffprobe. Returns the count, or
+ * null when ffprobe could not run, failed, or returned invalid JSON — the
+ * caller decides how to treat an unverifiable count. Never rejects.
+ */
+export async function countSubtitleStreams(file, {
+  ffprobePath = 'ffprobe',
+  spawn: spawnFn = spawn,
+  timeoutMs = PROBE_TIMEOUT_MS,
+} = {}) {
+  const args = [
+    '-v', 'error',
+    '-show_entries', 'stream=codec_type',
+    '-of', 'json',
+    file,
+  ];
+  try {
+    const { stdout, code } = await run(spawnFn, ffprobePath, args, { timeoutMs, file });
+    if (code !== 0) return null;
+    const data = JSON.parse(stdout);
+    return (data.streams ?? []).filter((s) => s.codec_type === 'subtitle').length;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Parse an ffprobe rate string like "30000/1001" or "25/1" into a number.
  * Returns null for missing/zero/"N/A" rates.
  */

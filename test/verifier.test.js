@@ -164,3 +164,77 @@ test('verifyOutput clamps a huge play-time budget to the setTimeout max instead 
   child.emit('close', 0);
   await pending;
 });
+
+/**
+ * Dispatching spawn for the subtitle-count tests: the decode check (any args
+ * without -show_entries) exits with `decodeCode`, and the ffprobe call on the
+ * output reports `outputSubtitleStreams` subtitle streams (or fails with
+ * `probeCode` when set).
+ */
+function subtitleSpawn({ outputSubtitleStreams = 0, probeCode = 0, decodeCode = 0 } = {}) {
+  return (cmd, args) => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.stdout.resume = () => {};
+    queueMicrotask(() => {
+      if (args.includes('-show_entries')) {
+        if (probeCode === 0) {
+          const streams = [
+            { codec_type: 'video' },
+            { codec_type: 'audio' },
+            ...Array.from({ length: outputSubtitleStreams }, () => ({ codec_type: 'subtitle' })),
+          ];
+          child.stdout.emit('data', Buffer.from(JSON.stringify({ streams })));
+        }
+        child.emit('close', probeCode);
+        return;
+      }
+      child.emit('close', decodeCode);
+    });
+    return child;
+  };
+}
+
+test('verifyOutput ok when the output has the same subtitle count as the source', async () => {
+  const verdict = await verifyOutput('in.mp4', 'out.mp4', {
+    spawn: subtitleSpawn({ outputSubtitleStreams: 2 }),
+    stat: statFactory(1000, 500),
+    expectedSubtitles: 2,
+  });
+  assert.equal(verdict.ok, true);
+  assert.deepEqual(verdict.reasons, []);
+});
+
+test('verifyOutput not ok when the output lost a subtitle stream', async () => {
+  const verdict = await verifyOutput('in.mp4', 'out.mp4', {
+    spawn: subtitleSpawn({ outputSubtitleStreams: 0 }),
+    stat: statFactory(1000, 500),
+    expectedSubtitles: 2,
+  });
+  assert.equal(verdict.ok, false);
+  assert.ok(
+    verdict.reasons.some((r) => /output has 0 subtitle stream\(s\), expected 2/.test(r)),
+    `expected a subtitle-count reason, got ${JSON.stringify(verdict.reasons)}`,
+  );
+});
+
+test('verifyOutput not ok when the subtitle count cannot be verified', async () => {
+  const verdict = await verifyOutput('in.mp4', 'out.mp4', {
+    spawn: subtitleSpawn({ probeCode: 1 }),
+    stat: statFactory(1000, 500),
+    expectedSubtitles: 1,
+  });
+  assert.equal(verdict.ok, false);
+  assert.ok(verdict.reasons.some((r) => /subtitle count could not be verified/.test(r)));
+});
+
+test('verifyOutput skips the subtitle check when expectedSubtitles is not given', async () => {
+  const spawn = createFakeSpawn({ code: 0, stderr: '' });
+  const verdict = await verifyOutput('in.mp4', 'out.mp4', {
+    spawn,
+    stat: statFactory(1000, 500),
+  });
+  assert.equal(verdict.ok, true);
+  assert.equal(spawn.calls.length, 1, 'only the decode check runs');
+});

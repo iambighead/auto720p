@@ -264,6 +264,7 @@ export async function run(config, deps = {}) {
         try {
           verdict = await verifyOutput(file, output, {
             ffmpegPath: ffmpeg,
+            ffprobePath: ffprobe,
             spawn,
             stat,
             // Track the decode child so an interrupting signal kills it instead
@@ -274,6 +275,9 @@ export async function run(config, deps = {}) {
             requireSmaller: !config.keep,
             // Bound the decode check by the source's play time (1x), per spec.
             durationMs: analysis.durationMs,
+            // The output must carry exactly the source's subtitle streams; a
+            // lost stream fails the job so the original is kept.
+            expectedSubtitles: analysis.subtitles.length,
           });
         } finally {
           ui.stopSpinner();

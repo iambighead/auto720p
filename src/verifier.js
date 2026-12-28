@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { tail } from './util.js';
+import { countSubtitleStreams } from './probe.js';
 
 // Fallback decode-check budget when the source duration is unknown.
 const UNKNOWN_DURATION_TIMEOUT_MS = 6 * 60 * 60 * 1000; // 6 hours
@@ -12,7 +13,10 @@ const MAX_TIMEOUT_MS = 2_147_483_647;
 /**
  * Verify a converted output file:
  *  1. integrity/playability — full decode with ffmpeg, no errors allowed
- *  2. size — output must be smaller than the original. Skipped when
+ *  2. subtitle preservation — the output must carry exactly as many subtitle
+ *     streams as the source had (expectedSubtitles); a mismatch means a
+ *     stream was lost. Skipped when expectedSubtitles is null.
+ *  3. size — output must be smaller than the original. Skipped when
  *     requireSmaller is false (e.g. --keep, where originals are retained
  *     regardless of the output size).
  * Returns { ok, reasons }. spawn and stat are injectable for tests.
@@ -22,9 +26,11 @@ const MAX_TIMEOUT_MS = 2_147_483_647;
  */
 export async function verifyOutput(input, output, {
   ffmpegPath = 'ffmpeg',
+  ffprobePath = 'ffprobe',
   spawn: spawnFn = spawn,
   stat = fs.stat,
   requireSmaller = true,
+  expectedSubtitles = null,
   onChild = () => {},
   durationMs = 0,
   timeoutMs: timeoutOverride,
@@ -33,6 +39,18 @@ export async function verifyOutput(input, output, {
 
   const decode = await runDecodeCheck(spawnFn, ffmpegPath, output, onChild, durationMs, timeoutOverride);
   if (decode !== null) reasons.push(decode);
+
+  // The builder maps every subtitle stream of the source, so the output must
+  // have exactly the same count. An unverifiable count (ffprobe failed) also
+  // fails the job: the original is only deleted when preservation is proven.
+  if (expectedSubtitles !== null) {
+    const count = await countSubtitleStreams(output, { ffprobePath, spawn: spawnFn });
+    if (count === null) {
+      reasons.push('subtitle count could not be verified (ffprobe failed on the output)');
+    } else if (count !== expectedSubtitles) {
+      reasons.push(`output has ${count} subtitle stream(s), expected ${expectedSubtitles}`);
+    }
+  }
 
   if (requireSmaller) {
     try {

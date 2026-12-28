@@ -22,7 +22,8 @@ can stay as native ESM modules bundled into one file.
 - Process the queue strictly one video at a time (sequential).
 - Re-encode with `ffmpeg`: H.265 video (`libx265`), MP3 audio
   (`libmp3lame`), output next to the original with a `.265.mp4` suffix.
-- Verify each output: decodable/playable, and smaller than the original.
+- Verify each output: decodable/playable, same subtitle-stream count as the
+  source, and smaller than the original.
 - Delete the original only after all checks pass.
 - Good console UX: colors, spinners, progress bars, clear per-file status.
 - Unit-testable design; every iteration ships with passing tests.
@@ -302,19 +303,26 @@ free VRAM and the chosen lookahead per file.
   `onProgress(1)` is skipped (there is no real total to complete).
 - Resolves on ffmpeg exit code 0; rejects with stderr tail on failure.
 - Output path = input path + `.265.mp4` (e.g. `movie.mp4` →
-  `movie.mp4.265.mp4`), computed by `outputPathFor(input)` (pure, tested).
+  `movie.mp4.265.mp4`), or `.265.mkv` when the analysis needs an MKV
+  container (bitmap subtitles — §6.5.2), computed by
+  `outputPathFor(input, analysis)` (pure, tested).
 - If the output file already exists, it is overwritten (`-y`).
 
 ### 6.7 `verifier.js`
 
-Two checks, both must pass:
+Three checks, all must pass:
 
 1. **Integrity / playability** — full decode with no errors:
    `ffmpeg -v error -i <output> -f null -`
    Any stderr output or non-zero exit means corrupted/unplayable.
-2. **Size** — `fs.stat(output).size < fs.stat(input).size`.
+2. **Subtitle preservation** — the output must carry exactly as many subtitle
+   streams as the source had (`expectedSubtitles`, from the probe analysis;
+   counted with `ffprobe -show_entries stream=codec_type`). A mismatch — or an
+   unverifiable count — fails the job, so the original is only deleted when
+   preservation is proven. Skipped when `expectedSubtitles` is not given.
+3. **Size** — `fs.stat(output).size < fs.stat(input).size`.
 
-- `verifyOutput(input, output, { ffmpegPath, spawn, stat })` →
+- `verifyOutput(input, output, { ffmpegPath, ffprobePath, spawn, stat, expectedSubtitles })` →
   `Promise<{ ok: boolean, reasons: string[] }>`.
 - `spawn` and `stat` are injectable for tests.
 
@@ -365,7 +373,8 @@ Pipeline per invocation:
 8. Process the queue sequentially. For each job:
    - convert with a progress bar (rate-adaptive ETA); on NVENC failure, retry
      once with `libx265`;
-   - verify output (clean full decode; the size check is skipped with `--keep`);
+   - verify output (clean full decode; same subtitle-stream count as the
+     source; the size check is skipped with `--keep`);
    - if verify ok → mark done and delete the original (retained with `--keep`);
      otherwise keep the original and mark failed with reasons. With `--debug`,
      the failure reason is printed prefixed by the filename.
@@ -389,7 +398,7 @@ folder ──► scanner.js ──► [mp4/mkv paths]
                               │
               ffmpegArgs.js (analysis ──► argv) ──► converter.js (ffmpeg)
                               │                        └──► <name>.mp4.265.mp4
-              verifier.js (decode check + size) ──► ok?
+              verifier.js (decode + subtitle count + size) ──► ok?
                               │
               ok ──► unlink original ──► summary
 ```

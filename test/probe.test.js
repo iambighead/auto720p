@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { analyzeVideo } from '../src/probe.js';
+import { analyzeVideo, countSubtitleStreams } from '../src/probe.js';
 import { createFakeSpawn, fakeProbeJson } from './helpers/fake-spawn.js';
 
 test('analyzeVideo returns full analysis', async () => {
@@ -115,4 +115,30 @@ test('analyzeVideo kills the child and rejects when ffprobe exceeds the timeout'
   // Capture the child via a wrapper (analyzeVideo does not expose onChild).
   // Instead, just assert the rejection and that the timer fired.
   await assert.rejects(pending, /ffprobe timed out after 0s for \/v\/movie\.mp4/);
+});
+
+test('countSubtitleStreams counts the subtitle streams', async () => {
+  const spawn = createFakeSpawn({ stdout: fakeProbeJson({ subtitles: 2 }) });
+  assert.equal(await countSubtitleStreams('/v/movie.mp4', { spawn }), 2);
+});
+
+test('countSubtitleStreams returns 0 when there are no subtitle streams', async () => {
+  const spawn = createFakeSpawn({ stdout: fakeProbeJson() });
+  assert.equal(await countSubtitleStreams('/v/movie.mp4', { spawn }), 0);
+});
+
+test('countSubtitleStreams returns null when ffprobe exits non-zero', async () => {
+  const spawn = createFakeSpawn({ code: 1, stderr: 'boom' });
+  assert.equal(await countSubtitleStreams('/v/movie.mp4', { spawn }), null);
+});
+
+test('countSubtitleStreams returns null on invalid JSON', async () => {
+  const spawn = createFakeSpawn({ stdout: 'not json' });
+  assert.equal(await countSubtitleStreams('/v/movie.mp4', { spawn }), null);
+});
+
+test('countSubtitleStreams returns null when ffprobe exceeds the timeout', async () => {
+  const spawn = createFakeSpawn({ hang: true });
+  // Tiny timeout so the test runs fast; the hang child is killed by run().
+  assert.equal(await countSubtitleStreams('/v/movie.mp4', { spawn, timeoutMs: 50 }), null);
 });

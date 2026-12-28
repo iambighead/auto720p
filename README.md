@@ -31,8 +31,9 @@ for deployment. Zero runtime dependencies.
      subtitles (PGS/DVD/DVB) cannot be stored in MP4 at all, so those files
      are muxed to `<name>.mkv.265.mkv` instead and every subtitle stream is
      copied verbatim — nothing is ever dropped.
-   - Verify the output: full decode with no errors **and** smaller than the
-     original (the size check is skipped with `--keep`).
+   - Verify the output: full decode with no errors, the **same number of
+     subtitle streams** as the source, **and** smaller than the original (the
+     size check is skipped with `--keep`).
    - Only then delete the original. Failed files keep their original; with
      `--keep` the original is always retained regardless of the output size.
 4. Print a summary. Exit code `1` if any file failed.
