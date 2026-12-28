@@ -94,6 +94,20 @@ test('right moves to the next page and left back', async () => {
   assert.ok(all.includes('page 2/3'));
 });
 
+test('render strips escape sequences from filenames', async () => {
+  // A crafted filename carrying an ANSI color escape must not reach the
+  // terminal raw; the clean name is shown and the escape is stripped.
+  const jobs = [{
+    file: '/v/\x1b[31mfake.mp4',
+    analysis: { video: { height: 1080 }, sizeBytes: 2147483648 },
+  }];
+  const output = fakeOutput();
+  await selectFromQueue(jobs, { input: fakeInput(['']), output });
+  const all = output.writes.join('');
+  assert.ok(all.includes('fake.mp4'), 'filename text present');
+  assert.ok(!all.includes('\x1b[31m'), 'filename escape sequence stripped');
+});
+
 test('a selects all and n selects none', async () => {
   const jobs = makeJobs(3);
   const allResult = await selectFromQueue(jobs, { input: fakeInput(['a', '']), output: fakeOutput() });

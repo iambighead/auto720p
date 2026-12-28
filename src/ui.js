@@ -1,3 +1,5 @@
+import { sanitize } from './util.js';
+
 const FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 
 const COLOR = {
@@ -110,18 +112,18 @@ export function createUi({
     color: c,
 
     info(text) {
-      writeLine(`${c('cyan', 'i')} ${text}`);
+      writeLine(`${c('cyan', 'i')} ${sanitize(text)}`);
     },
 
     /** Debug line: same style as info but with a "d" marker (used by --debug). */
     debug(text) {
-      writeLine(`${c('cyan', 'd')} ${text}`);
+      writeLine(`${c('cyan', 'd')} ${sanitize(text)}`);
     },
 
     /** Standalone title line (no "i" prefix), e.g. the program name.
      *  Followed by a blank line so the header is visually separated. */
     title(text) {
-      writeLine(c('bold', text));
+      writeLine(c('bold', sanitize(text)));
       writeLine('');
     },
 
@@ -133,11 +135,15 @@ export function createUi({
         plain: [null, '.'],
       };
       const [color, icon] = map[state] ?? ['dim', '·'];
-      const suffix = detail ? ` ${c('dim', detail)}` : '';
+      // detail can be an untrusted error message (which embeds the file path),
+      // so sanitize it. Unlike result's detail it never carries trusted color
+      // codes, so stripping escapes here is safe.
+      const safeDetail = sanitize(detail);
+      const suffix = safeDetail ? ` ${c('dim', safeDetail)}` : '';
       const marker = color ? c(color, icon) : icon;
       // marker + space, plus the " detail" suffix when present.
-      const reserved = detail ? 3 + detail.length : 2;
-      writeLine(`${marker} ${fitLabel(label, reserved)}${suffix}`);
+      const reserved = safeDetail ? 3 + safeDetail.length : 2;
+      writeLine(`${marker} ${fitLabel(sanitize(label), reserved)}${suffix}`);
     },
 
     /**
@@ -156,12 +162,12 @@ export function createUi({
       // visible length (ANSI stripped) so embedded color codes don't over-trim.
       const visible = detail.replace(/\x1b\[[0-9;]*m/g, '');
       const reserved = width + 5 + (detail ? 1 + visible.length : 0);
-      writeLine(`${padded} - ${marker} ${fitLabel(label, reserved)}${suffix}`);
+      writeLine(`${padded} - ${marker} ${fitLabel(sanitize(label), reserved)}${suffix}`);
     },
 
     startSpinner(text) {
       this.stopSpinner();
-      spinnerText = text;
+      spinnerText = sanitize(text);
       spinnerSuffix = '';
       // Non-TTY: no animation (frames would pile up when piped). Status and
       // progress lines carry the output instead.
@@ -201,7 +207,7 @@ export function createUi({
 
     /** In-place progress line (TTY) or throttled plain line. */
     progress(label, fraction, eta = '') {
-      currentProgress = { label, fraction, eta };
+      currentProgress = { label: sanitize(label), fraction, eta };
       renderProgress();
     },
 
@@ -211,7 +217,7 @@ export function createUi({
      * activity indicator (TTY only; nothing is drawn when piped).
      */
     progressIndeterminate(label) {
-      currentProgress = { label, fraction: null, eta: '' };
+      currentProgress = { label: sanitize(label), fraction: null, eta: '' };
       renderProgress();
     },
 

@@ -1,6 +1,7 @@
 import readline from 'node:readline';
 import path from 'node:path';
 import { formatBytes } from './format.js';
+import { sanitize } from './util.js';
 import { VERSION } from './version.js';
 
 const DEFAULT_PAGE_SIZE = 10;
@@ -71,7 +72,7 @@ export function selectFromQueue(jobs, {
         const height = job.analysis?.video?.height ?? '?';
         const size = formatBytes(job.analysis?.sizeBytes);
         const meta = size ? `${height}p / ${size}` : `${height}p`;
-        lines.push(` ${pointer} ${mark} ${String(i + 1).padStart(3)}. ${path.basename(job.file)} (${meta})`);
+        lines.push(` ${pointer} ${mark} ${String(i + 1).padStart(3)}. ${sanitize(path.basename(job.file))} (${meta})`);
       }
       lines.push('');
       lines.push(' [space] toggle . [↵ ] process . [<-/->] page . [a]ll . [n]one . [q]uit');

@@ -390,6 +390,12 @@ Three checks, all must pass:
     `queued` (√), or uncolored `plain` (.) for files at/below the threshold.
   - `debug(text)` — a `d`-marked line printed only under `--debug` (switch
     notices, ffmpeg commands, failure reasons, VRAM/lookahead).
+- User-controlled text (filenames, and error messages that embed them) is run
+  through `sanitize()` (`src/util.js`) before it is embedded in output: ANSI
+  escape sequences and C0/C1 control characters are stripped, so a crafted
+  filename cannot spoof the UI, move the cursor, or write to the clipboard
+  (OSC 52). The UI's own escape sequences (colors, spinner, screen clear) are
+  added around the sanitized data and never pass through `sanitize`.
 - The timer used by the spinner is injectable so tests can drive it
   deterministically.
 

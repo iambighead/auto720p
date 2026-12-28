@@ -358,3 +358,51 @@ test('result includes the filename and the size detail', () => {
   assert.ok(line.includes('a.mp4'), 'filename present');
   assert.ok(line.includes('(10GB -> 2.5GB)'), 'size detail present');
 });
+
+test('status strips escape sequences from the filename but keeps UI colors', () => {
+  const stream = fakeStream();
+  const ui = createUi({ stream, isTTY: true, colorEnabled: true });
+  ui.status('\x1b[31mfake.mp4\x1b[0m', 'queued', '1080p');
+  const out = stream.written.join('');
+  assert.ok(out.includes('fake.mp4'), 'filename text present');
+  assert.ok(out.includes('\x1b[32m'), 'UI green check color preserved');
+  assert.ok(!out.includes('\x1b[31m'), 'filename red escape stripped');
+});
+
+test('status strips escape sequences from the detail (error message)', () => {
+  // A probe failure message embeds the file path, which may carry escapes.
+  const stream = fakeStream();
+  const ui = createUi({ stream, isTTY: false, colorEnabled: false });
+  ui.status('evil.mp4', 'failed', 'ffprobe failed for /v/evil\x1b[31m.mp4');
+  const out = stream.written.join('');
+  assert.ok(out.includes('evil.mp4'), 'filename present');
+  assert.ok(out.includes('ffprobe failed for /v/evil.mp4'), 'detail text present');
+  assert.ok(!out.includes('\x1b'), 'no escape sequences reach the stream');
+});
+
+test('result strips escape sequences from the filename', () => {
+  const stream = fakeStream();
+  const ui = createUi({ stream, isTTY: false, colorEnabled: false });
+  ui.result(1, 1, true, '\x1b[31mfake.mp4\x1b[0m', '(10GB)');
+  const out = stream.written.join('');
+  assert.ok(out.includes('fake.mp4'), 'filename text present');
+  assert.ok(!out.includes('\x1b'), 'no escape sequences reach the stream');
+});
+
+test('info strips escape sequences from the message', () => {
+  const stream = fakeStream();
+  const ui = createUi({ stream, isTTY: false, colorEnabled: false });
+  ui.info('found \x1b[31mfake.mp4\x1b[0m');
+  const out = stream.written.join('');
+  assert.ok(out.includes('fake.mp4'), 'filename text present');
+  assert.ok(!out.includes('\x1b'), 'no escape sequences reach the stream');
+});
+
+test('progress strips escape sequences from the label', () => {
+  const stream = fakeStream();
+  const ui = createUi({ stream, isTTY: false, colorEnabled: false });
+  ui.progress('\x1b[31mfake.mp4\x1b[0m', 1, '');
+  const out = stream.written.join('');
+  assert.ok(out.includes('fake.mp4'), 'filename text present');
+  assert.ok(!out.includes('\x1b'), 'no escape sequences reach the stream');
+});
