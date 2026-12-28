@@ -26,11 +26,14 @@ for deployment. Zero runtime dependencies.
      shared with other workloads.
    - Scale to 720p (lanczos), H.265 video, MP3 audio (copied when the source
      is already MP3), subtitles preserved, `+faststart`.
-   - Output is written next to the original as `<name>.mp4.265.mp4`. Text
-     subtitles (SRT/ASS/…) are converted to MP4-native `mov_text`. Bitmap
-     subtitles (PGS/DVD/DVB) cannot be stored in MP4 at all, so those files
-     are muxed to `<name>.mkv.265.mkv` instead and every subtitle stream is
-     copied verbatim — nothing is ever dropped.
+   - Output container follows the source: an **MKV source stays MKV**
+     (`<name>.mkv.265.mkv`) and every subtitle stream is copied verbatim, so
+     ASS styling (and bitmap subs like PGS) survive untouched. An **MP4
+     source stays MP4** (`<name>.mp4.265.mp4`): text subtitles (SRT/ASS/…)
+     are converted to MP4-native `mov_text`; bitmap subtitles (PGS/DVD/DVB)
+     cannot be stored in MP4 at all, so those files are muxed to MKV instead
+     — nothing is ever dropped. The video resolution strategy and the MP3
+     audio strategy are identical in both containers.
    - Verify the output: full decode with no errors, the **same number of
      subtitle streams** as the source, **and** smaller than the original (the
      size check is skipped with `--keep`).

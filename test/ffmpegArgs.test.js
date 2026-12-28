@@ -128,8 +128,8 @@ const withSubtitles = (codecs) => ({
 test('text subtitles are preserved as mov_text in the MP4 output', () => {
   const args = buildFfmpegArgs({
     analysis: withSubtitles(['subrip', 'ass']),
-    input: 'in.mkv',
-    output: 'in.mkv.265.mp4',
+    input: 'in.mp4',
+    output: 'in.mp4.265.mp4',
     encoder: 'libx265',
   });
   const joined = args.join(' ');
@@ -137,7 +137,36 @@ test('text subtitles are preserved as mov_text in the MP4 output', () => {
   assert.ok(joined.includes('-c:s mov_text'), 'text subs convert to MP4-native mov_text');
   assert.ok(!joined.includes('-sn'), '-sn must not drop the mapped subtitles');
   assert.ok(joined.includes('-movflags +faststart'));
-  assert.ok(joined.endsWith('-f mp4 in.mkv.265.mp4'));
+  assert.ok(joined.endsWith('-f mp4 in.mp4.265.mp4'));
+});
+
+test('an MKV source stays MKV with subtitle streams copied verbatim', () => {
+  // MKV in, MKV out: ASS styling (and any other subtitle type) passes
+  // through untouched instead of being converted to mov_text.
+  const args = buildFfmpegArgs({
+    analysis: withSubtitles(['ass']),
+    input: 'in.mkv',
+    output: 'in.mkv.265.mkv',
+    encoder: 'libx265',
+  });
+  const joined = args.join(' ');
+  assert.ok(joined.includes('-map 0:s?'), 'subtitle streams must be mapped');
+  assert.ok(joined.includes('-c:s copy'), 'MKV source: subs pass through verbatim');
+  assert.ok(!joined.includes('-sn'));
+  assert.ok(!joined.includes('-movflags'), 'faststart is an MP4-only option');
+  assert.ok(joined.endsWith('-f matroska in.mkv.265.mkv'));
+});
+
+test('an MKV source with no subtitles still muxes to MKV', () => {
+  const args = buildFfmpegArgs({
+    analysis: analysisAac,
+    input: 'in.mkv',
+    output: 'in.mkv.265.mkv',
+    encoder: 'libx265',
+  });
+  const joined = args.join(' ');
+  assert.ok(joined.includes('-sn'), 'no subs: -sn keeps data/attachment streams out');
+  assert.ok(joined.endsWith('-f matroska in.mkv.265.mkv'));
 });
 
 test('bitmap subtitles force an MKV output with subtitle streams copied', () => {
@@ -165,14 +194,22 @@ test('an unknown subtitle codec is treated as non-MP4 and forces MKV', () => {
   assert.ok(args.join(' ').endsWith('-f matroska in.mkv.265.mkv'));
 });
 
-test('needsMkvContainer reflects the subtitle codecs of the analysis', () => {
-  assert.equal(needsMkvContainer({ subtitles: [] }), false);
-  assert.equal(needsMkvContainer({}), false, 'missing subtitles field means no subs');
-  assert.equal(needsMkvContainer(withSubtitles(['subrip', 'ass', 'mov_text', 'webvtt', 'ssa', 'text'])), false);
-  assert.equal(needsMkvContainer(withSubtitles(['subrip', 'hdmv_pgs_subtitle'])), true);
-  assert.equal(needsMkvContainer(withSubtitles(['dvd_subtitle'])), true);
-  assert.equal(needsMkvContainer(withSubtitles(['dvb_subtitle'])), true);
-  assert.equal(needsMkvContainer(withSubtitles([undefined])), true, 'unknown codec defaults to MKV');
+test('needsMkvContainer reflects the source extension and subtitle codecs', () => {
+  // MKV sources always stay MKV, with or without subtitles.
+  assert.equal(needsMkvContainer({ subtitles: [] }, 'movie.mkv'), true);
+  assert.equal(needsMkvContainer({}, 'movie.MKV'), true, 'extension match is case-insensitive');
+  assert.equal(needsMkvContainer(withSubtitles(['ass']), 'movie.mkv'), true);
+  // MP4 sources stay MP4 unless a subtitle codec MP4 cannot hold.
+  assert.equal(needsMkvContainer({ subtitles: [] }, 'movie.mp4'), false);
+  assert.equal(needsMkvContainer({}, 'movie.mp4'), false, 'missing subtitles field means no subs');
+  assert.equal(needsMkvContainer(withSubtitles(['subrip', 'ass', 'mov_text', 'webvtt', 'ssa', 'text']), 'movie.mp4'), false);
+  assert.equal(needsMkvContainer(withSubtitles(['subrip', 'hdmv_pgs_subtitle']), 'movie.mp4'), true);
+  assert.equal(needsMkvContainer(withSubtitles(['dvd_subtitle']), 'movie.mp4'), true);
+  assert.equal(needsMkvContainer(withSubtitles(['dvb_subtitle']), 'movie.mp4'), true);
+  assert.equal(needsMkvContainer(withSubtitles([undefined]), 'movie.mp4'), true, 'unknown codec defaults to MKV');
+  // Without an input path the decision falls back to the subtitle codecs.
+  assert.equal(needsMkvContainer(withSubtitles(['subrip'])), false);
+  assert.equal(needsMkvContainer(withSubtitles(['hdmv_pgs_subtitle'])), true);
 });
 
 test('input position follows -i', () => {

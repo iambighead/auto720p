@@ -15,12 +15,17 @@ test('outputPathFor appends .265.mp4', () => {
   assert.equal(outputPathFor('élan.mp4'), 'élan.mp4.265.mp4');
 });
 
-test('outputPathFor appends .265.mkv when the analysis needs an MKV container', () => {
+test('outputPathFor appends .265.mkv when the output needs an MKV container', () => {
   const pgs = { subtitles: [{ codec: 'subrip' }, { codec: 'hdmv_pgs_subtitle' }] };
+  // MKV source: stays MKV even without subtitles.
+  assert.equal(outputPathFor('/v/movie.mkv', { subtitles: [] }), '/v/movie.mkv.265.mkv');
   assert.equal(outputPathFor('/v/movie.mkv', pgs), '/v/movie.mkv.265.mkv');
-  // Text-only subs stay in MP4; a missing analysis keeps the .mp4 default.
-  assert.equal(outputPathFor('/v/movie.mkv', { subtitles: [{ codec: 'subrip' }] }), '/v/movie.mkv.265.mp4');
-  assert.equal(outputPathFor('/v/movie.mkv', { subtitles: [] }), '/v/movie.mkv.265.mp4');
+  // MP4 source: text-only subs stay in MP4; a missing analysis keeps the
+  // .mp4 default; bitmap subs force MKV.
+  assert.equal(outputPathFor('/v/movie.mp4', { subtitles: [{ codec: 'subrip' }] }), '/v/movie.mp4.265.mp4');
+  assert.equal(outputPathFor('/v/movie.mp4', { subtitles: [] }), '/v/movie.mp4.265.mp4');
+  assert.equal(outputPathFor('/v/movie.mp4'), '/v/movie.mp4.265.mp4');
+  assert.equal(outputPathFor('/v/movie.mp4', pgs), '/v/movie.mp4.265.mkv');
 });
 
 test('convertTo720p reports increasing progress fractions ending at 1', async () => {

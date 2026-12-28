@@ -25,12 +25,12 @@ const STALL_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
 
 /**
  * Output path for a converted file: original name + ".265.mp4", or
- * ".265.mkv" when the analysis needs an MKV container (bitmap subtitles,
- * which MP4 cannot hold — see needsMkvContainer).
+ * ".265.mkv" when the output must use an MKV container (MKV source, or
+ * bitmap subtitles MP4 cannot hold — see needsMkvContainer).
  * e.g. movie.mp4 -> movie.mp4.265.mp4
  */
 export function outputPathFor(input, analysis) {
-  return `${input}.265.${needsMkvContainer(analysis) ? 'mkv' : 'mp4'}`;
+  return `${input}.265.${needsMkvContainer(analysis, input) ? 'mkv' : 'mp4'}`;
 }
 
 /**

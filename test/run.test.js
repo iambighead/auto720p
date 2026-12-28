@@ -186,15 +186,41 @@ test('run preserves bitmap subtitles by muxing to MKV and deletes the original',
   assert.ok(joined.includes('/v/big.mkv.265.mkv'), 'output path uses the .265.mkv suffix');
 });
 
-test('run keeps text subtitles in MP4 via mov_text', async () => {
+test('run keeps text subtitles in MP4 via mov_text when the source is MP4', async () => {
   const ui = fakeUi();
   const unlinked = [];
-  const spawn = createRunSpawn({ heights: { 'big.mkv': 1080 }, subtitleCodec: 'subrip' });
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 }, subtitleCodec: 'subrip' });
+
+  const result = await run(config, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async (p) => { unlinked.push(p); },
+    ui,
+  });
+
+  assert.equal(result.converted, 1);
+  assert.deepEqual(unlinked, ['/v/big.mp4']);
+
+  const convertCall = spawn.calls.find((c) => c.args.join(' ').includes('hevc_nvenc'));
+  const joined = convertCall.args.join(' ');
+  assert.ok(joined.includes('-map 0:s?'), 'subtitle streams are mapped');
+  assert.ok(joined.includes('-c:s mov_text'), 'text subs convert to MP4-native mov_text');
+  assert.ok(joined.includes('-f mp4'), 'an MP4 source with text-only subs stays in the MP4 muxer');
+  assert.ok(joined.includes('/v/big.mp4.265.mp4'), 'output path keeps the .265.mp4 suffix');
+});
+
+test('run keeps an MKV source in MKV with subtitles passed through', async () => {
+  const ui = fakeUi();
+  const unlinked = [];
+  // An MKV source with styled ASS subs: the output stays MKV and the subs
+  // are copied verbatim so the ASS styling survives.
+  const spawn = createRunSpawn({ heights: { 'big.mkv': 1080 }, subtitleCodec: 'ass' });
 
   const result = await run(config, {
     readdir: fakeReaddir(['/v/big.mkv']),
     spawn,
-    stat: statFactory(),
+    stat: async (p) => ({ size: p.endsWith('.265.mkv') ? 500 : 1000 }),
     unlink: async (p) => { unlinked.push(p); },
     ui,
   });
@@ -205,9 +231,9 @@ test('run keeps text subtitles in MP4 via mov_text', async () => {
   const convertCall = spawn.calls.find((c) => c.args.join(' ').includes('hevc_nvenc'));
   const joined = convertCall.args.join(' ');
   assert.ok(joined.includes('-map 0:s?'), 'subtitle streams are mapped');
-  assert.ok(joined.includes('-c:s mov_text'), 'text subs convert to MP4-native mov_text');
-  assert.ok(joined.includes('-f mp4'), 'text-only subs stay in the MP4 muxer');
-  assert.ok(joined.includes('/v/big.mkv.265.mp4'), 'output path keeps the .265.mp4 suffix');
+  assert.ok(joined.includes('-c:s copy'), 'MKV source: subs pass through verbatim (ASS styling kept)');
+  assert.ok(joined.includes('-f matroska'), 'an MKV source stays in the MKV muxer');
+  assert.ok(joined.includes('/v/big.mkv.265.mkv'), 'output path uses the .265.mkv suffix');
 });
 
 test('run scan shows the file size after the resolution', async () => {

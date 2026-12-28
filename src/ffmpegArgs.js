@@ -9,9 +9,10 @@
  * - video bitrate targeted at the source bitrate (when known)
  * - hevc_nvenc option block vs libx265 option block depending on encoder
  * - audio: copy when source is already mp3, else transcode to mp3 192k
- * - map first video + all audio streams; subtitles are preserved: text subs
- *   convert to MP4-native mov_text, bitmap subs (PGS/DVD/DVB) or unknown
- *   codecs force an MKV output with every subtitle stream copied verbatim
+ * - map first video + all audio streams; subtitles are preserved: an MKV
+ *   source stays MKV and every subtitle stream is copied verbatim (ASS
+ *   styling and bitmap subs survive); an MP4 source stays MP4 with text subs
+ *   converted to mov_text, unless a bitmap/unknown sub forces MKV
  * - always +faststart (MP4 only), mp4 muxer unless MKV is required
  */
 const FPS_CAP = 30;
@@ -25,10 +26,15 @@ const FPS_CAP = 30;
 const MP4_TEXT_SUBTITLE_CODECS = new Set(['subrip', 'ssa', 'ass', 'mov_text', 'webvtt', 'text']);
 
 /**
- * True when the analysis contains a subtitle stream MP4 cannot hold (bitmap
- * or unknown codec), so the output must use an MKV container to preserve it.
+ * True when the output must use an MKV container:
+ *  - the source is MKV (by extension — the scanner only collects .mp4/.mkv):
+ *    MKV in, MKV out, so ASS styling and any subtitle type pass through
+ *    verbatim; or
+ *  - the source is MP4 but carries a bitmap/unknown subtitle stream MP4
+ *    cannot hold, so MKV is the only way to preserve it.
  */
-export function needsMkvContainer(analysis) {
+export function needsMkvContainer(analysis, input) {
+  if (typeof input === 'string' && input.toLowerCase().endsWith('.mkv')) return true;
   const subtitles = analysis?.subtitles ?? [];
   return subtitles.some((s) => !MP4_TEXT_SUBTITLE_CODECS.has(s.codec));
 }
@@ -104,12 +110,13 @@ export function buildFfmpegArgs({ analysis, input, output, encoder, targetHeight
   }
 
   // Stream mapping: first video + all audio always. Subtitles are preserved
-  // when the source has them: text subs convert to mov_text (MP4-native);
-  // when any sub is bitmap/unknown the whole output muxes to MKV and every
-  // subtitle stream is copied verbatim. With no subtitle streams the mapping
-  // stays selective and -sn keeps data/attachment streams out.
+  // when the source has them: an MKV source (or an MP4 source whose subs MP4
+  // cannot hold) muxes to MKV and every subtitle stream is copied verbatim —
+  // ASS styling included. An MP4 source with text-only subs converts them to
+  // mov_text. With no subtitle streams the mapping stays selective and -sn
+  // keeps data/attachment streams out.
   const subtitles = analysis.subtitles ?? [];
-  const mkv = needsMkvContainer(analysis);
+  const mkv = needsMkvContainer(analysis, input);
   args.push('-map', '0:v:0', '-map', '0:a?');
   if (subtitles.length > 0) {
     args.push('-map', '0:s?', '-c:s', mkv ? 'copy' : 'mov_text');

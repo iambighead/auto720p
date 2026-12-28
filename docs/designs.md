@@ -238,10 +238,10 @@ The builder assembles argv from these attribute-driven rules:
 | NVENC options | Only when encoder is `hevc_nvenc`: `-pix_fmt nv12 -rc vbr -preset p7 -cq 23 -qmin 22 -qmax 30 -b:v <source\|0> -rc-lookahead <lookahead> -temporal-aq 1 -spatial-aq 1 -multipass fullres`. `<lookahead>` defaults to 48 but is walked down a ladder to fit free VRAM — see §6.5.4. |
 | libx265 options | Only when encoder is `libx265`: `-pix_fmt yuv420p -tag:v hvc1 -preset medium` plus `-b:v <source>` (ABR) when the source bitrate is known, else `-crf 23` (hvc1 tag for Apple/QuickTime playability). |
 | Audio | Analysis-driven: if the source audio codec is already MP3 → `-c:a copy`; otherwise transcode to MP3 192k (`-c:a libmp3lame -b:a 192k`) per the project requirement. |
-| Stream mapping | `-map 0:v:0 -map 0:a?` always. Subtitles are preserved: when the source has subtitle streams, `-map 0:s?` plus `-c:s mov_text` (text subs → MP4-native) or `-c:s copy` (MKV output — see Output). With no subtitles, `-sn` keeps data/attachment streams out — reference 2 style, producing a clean playable file. |
+| Stream mapping | `-map 0:v:0 -map 0:a?` always. Subtitles are preserved: when the source has subtitle streams, `-map 0:s?` plus `-c:s copy` (MKV output — subs pass through verbatim, ASS styling included) or `-c:s mov_text` (MP4 output, text subs only). With no subtitles, `-sn` keeps data/attachment streams out — reference 2 style, producing a clean playable file. |
 | Faststart | `-movflags +faststart` on MP4 output only (reference 2); meaningless for MKV. |
 | Progress | Always `-progress pipe:1 -nostats -y` appended by the converter (not part of the pure builder). |
-| Output | `-f mp4 <output>`, or `-f matroska <output>` (suffix `.265.mkv` instead of `.265.mp4`) when the source has a bitmap (PGS/DVD/DVB) or unknown subtitle codec that MP4 cannot hold — MKV holds every subtitle codec, so streams are copied verbatim and ASS styling survives. Text-only subs (subrip/ssa/ass/mov_text/webvtt/text) convert to `mov_text` and stay in MP4. |
+| Output | Container follows the source: `-f matroska <output>` (suffix `.265.mkv`) when the source is MKV — MKV holds every subtitle codec, so streams are copied verbatim and ASS styling survives — or when an MP4 source carries a bitmap (PGS/DVD/DVB) or unknown subtitle codec MP4 cannot hold. Otherwise `-f mp4 <output>` (suffix `.265.mp4`); text-only subs (subrip/ssa/ass/mov_text/webvtt/text) convert to `mov_text`. The video and audio rules are identical in both containers. |
 
 > **Open question (flagged, not resolved):** the original requirement says
 > MP3 audio, while reference 2 uses AAC 192k. The design above follows the
@@ -303,9 +303,9 @@ free VRAM and the chosen lookahead per file.
   `onProgress(1)` is skipped (there is no real total to complete).
 - Resolves on ffmpeg exit code 0; rejects with stderr tail on failure.
 - Output path = input path + `.265.mp4` (e.g. `movie.mp4` →
-  `movie.mp4.265.mp4`), or `.265.mkv` when the analysis needs an MKV
-  container (bitmap subtitles — §6.5.2), computed by
-  `outputPathFor(input, analysis)` (pure, tested).
+  `movie.mp4.265.mp4`), or `.265.mkv` when the output must use an MKV
+  container (MKV source, or bitmap subtitles MP4 cannot hold — §6.5.2),
+  computed by `outputPathFor(input, analysis)` (pure, tested).
 - If the output file already exists, it is overwritten (`-y`).
 
 ### 6.7 `verifier.js`
