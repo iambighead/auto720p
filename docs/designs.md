@@ -74,13 +74,15 @@ no `node_modules` to embed, and keeps the build simple.
 ## 5. CLI interface
 
 ```
+auto720p -w                                  (guided setup wizard)
 auto720p --folder <path> [--ffmpeg <path>] [--ffprobe <path>] [--exclude <dir>]
          [-x <pattern>] [-s <size>] [-i] [-r] [-fhd] [-m] [-d] [-v] [-h]
 ```
 
 | Parameter   | Env var           | Required | Default    | Meaning |
 |-------------|-------------------|----------|------------|---------|
-| `-f, --folder`  | `AUTO720P_FOLDER`  | yes      | —          | Root folder to scan recursively |
+| `-w, --wizard`  | —              | no       | —          | Guided setup: answer a series of questions (folder, size, mode, …) to build the config; Enter accepts each default. Options already given on the command line are skipped. Recommended for new users |
+| `-f, --folder`  | `AUTO720P_FOLDER`  | yes*     | —          | Root folder to scan recursively (*not required with `--wizard`) |
 | `--ffmpeg`      | `AUTO720P_FFMPEG`  | no       | `ffmpeg`   | Path to ffmpeg binary |
 | `--ffprobe`     | `AUTO720P_FFPROBE` | no       | `ffprobe`  | Path to ffprobe binary |
 | `--exclude`     | —                 | no       | —          | Directory to skip while scanning; repeatable. Absolute or relative to the current folder |
@@ -119,6 +121,7 @@ src/
   converter.js    ffmpeg re-encode + progress parsing (spawn injected)
   verifier.js     output integrity checks (spawn + fs injected)
   ui.js           terminal output: colors, spinner, progress bar (stream injected)
+  wizard.js       guided -w setup: sequential Q&A to build the config (stream injected)
   run.js          orchestration: scan -> probe -> enqueue -> convert -> verify -> cleanup
 test/
   *.test.js       one test file per module
@@ -428,11 +431,37 @@ Pipeline per invocation:
 `stat`, `unlink`, `ui`) as an options object, so integration-style unit tests
 can inject fakes for the whole pipeline.
 
+### 6.10 `wizard.js` (guided setup, `-w` / `--wizard`)
+
+`runWizard(config, { input, output, cwd })` fills in any config option the user
+did **not** already supply, by asking one question at a time — a step-by-step
+guided workflow, deliberately **not** the cursor-driven selection screen of
+`--interactive` (no moving between questions; just answer in order).
+
+- **Order** (scan target → filter → transcode mode → results → diagnostics):
+  folder, size, fullhd, mirror, interactive, remove, debug.
+- **Each question** shows a short explanation of what the option does and the
+  default in `[brackets]`; pressing Enter accepts the default. Invalid answers
+  (a bad size, or anything other than y/n) re-ask the same question with an
+  error instead of silently accepting.
+- **Skipping provided options:** a question is skipped when its option is
+  already set — detected from the config value itself (a boolean flag is
+  "provided" when `true`; folder when non-empty; size when non-null). So
+  `auto720p -w --folder /v -d` only asks about the options still missing.
+- **Input handling:** lines are buffered as they arrive and consumed one per
+  question, so batched/piped stdin is never dropped; if stdin closes early the
+  remaining questions fall back to their defaults (no hang).
+- `input`/`output`/`cwd` are injectable for tests. The config object is mutated
+  in place and returned. `index.js` runs the wizard after arg parsing and
+  before `validateFolder`, so the answered folder is validated like any other.
+
 ## 7. Data flow
 
 ```
 CLI args/env ──► cli.js ──► config
-                              │
+                               │
+          (-w: wizard.js fills in any option not yet provided)
+                               │
 folder ──► scanner.js ──► [mp4/mkv paths]
                               │
               probe.js (ffprobe) ──► Analysis (streams, duration)

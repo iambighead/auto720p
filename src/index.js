@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { parseCliArgs, validateFolder, CliError, USAGE } from './cli.js';
 import { run } from './run.js';
+import { runWizard } from './wizard.js';
 import { createUi } from './ui.js';
 import { VERSION } from './version.js';
 
@@ -17,6 +18,11 @@ async function main() {
     if (config.version) {
       process.stdout.write(`auto720p v${VERSION}\n`);
       return 0;
+    }
+
+    // Guided setup: fill in any option not already provided before validating.
+    if (config.wizard) {
+      await runWizard(config);
     }
 
     await validateFolder(config.folder);

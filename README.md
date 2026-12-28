@@ -9,6 +9,11 @@ file is proven intact (and smaller). With `-m` / `--mirror`, videos are
 re-encoded at their **original resolution** — codec-only transcode to H.265 +
 MP3, no downscaling.
 
+> **New here?** Run **`auto720p -w`** (the **wizard**). It asks a short series
+> of plain-language questions — folder, size, mode, … — and explains what each
+> one does. Just press **Enter** to accept the default for anything you're
+> unsure about. Options you already pass on the command line are skipped.
+
 Written in plain JavaScript (ESM) for **Node.js v26**. Ships as a single
 [SEA](https://nodejs.org/api/single-executable-applications.html) executable
 for deployment. Zero runtime dependencies.
@@ -82,6 +87,9 @@ skipped in the default mode.
 ## Usage
 
 ```sh
+# Recommended for new users: the guided wizard (asks folder, size, mode, …)
+./dist/auto720p -w
+
 # From source
 node src/index.js --folder /path/to/videos
 
@@ -92,11 +100,31 @@ node src/index.js --folder /path/to/videos --ffmpeg /usr/bin/ffmpeg --ffprobe /u
 ./dist/auto720p --folder /path/to/videos
 ```
 
+### Wizard mode (`-w` / `--wizard`)
+
+The easiest way to get started. Instead of remembering flags, run `auto720p -w`
+and answer a short step-by-step questionnaire. Each question tells you what the
+option does and shows a default in `[brackets]` — **press Enter to keep it**.
+
+It asks, in order:
+
+1. **Folder to scan** — the root folder to look for videos (default: current folder).
+2. **Minimum file size** — skip small videos (default: process all).
+3. **Full HD mode?** — target 1080p instead of 720p (default: no).
+4. **Mirror mode?** — keep the original resolution, change only the codecs (default: no).
+5. **Choose videos interactively?** — pick which videos to process after scanning (default: no).
+6. **Remove original files?** — delete originals after a verified conversion (default: no — originals are kept).
+7. **Debug output?** — print the full ffmpeg commands and details (default: no).
+
+Anything you already provide on the command line (e.g. `auto720p -w --folder
+/path/to/videos -d`) is **skipped** — the wizard only asks about what's missing.
+
 ### Parameters
 
 | Parameter   | Env var           | Required | Default    | Meaning |
 |-------------|-------------------|----------|------------|---------|
-| `-f, --folder`  | `AUTO720P_FOLDER`  | yes      | —          | Root folder to scan recursively |
+| `-w, --wizard`  | —              | no       | —          | Guided setup: answer a series of questions (folder, size, mode, …) to build the config; Enter accepts each default. Options already given on the command line are skipped. Recommended for new users |
+| `-f, --folder`  | `AUTO720P_FOLDER`  | yes*     | —          | Root folder to scan recursively (*not required with `--wizard`) |
 | `--ffmpeg`      | `AUTO720P_FFMPEG`  | no       | `ffmpeg`   | Path to ffmpeg binary |
 | `--ffprobe`     | `AUTO720P_FFPROBE` | no       | `ffprobe`  | Path to ffprobe binary |
 | `--exclude`     | —                 | no       | —          | Directory to skip while scanning; repeatable. Absolute or relative to the current folder |

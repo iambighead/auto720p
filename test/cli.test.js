@@ -50,6 +50,25 @@ test('parseCliArgs throws on unknown parameter', () => {
   assert.throws(() => parseCliArgs(['--folder', '/v', '--bogus'], {}), CliError);
 });
 
+test('parseCliArgs parses -w / --wizard', () => {
+  assert.equal(parseCliArgs(['-w'], {}).wizard, true);
+  assert.equal(parseCliArgs(['--wizard'], {}).wizard, true);
+  assert.equal(parseCliArgs(['--folder', '/v'], {}).wizard, false);
+});
+
+test('parseCliArgs does not require --folder when --wizard is set', () => {
+  const cfg = parseCliArgs(['-w'], {});
+  assert.equal(cfg.wizard, true);
+  assert.equal(cfg.folder, undefined, 'folder left for the wizard to ask');
+});
+
+test('parseCliArgs --wizard still accepts --folder alongside other switches', () => {
+  const cfg = parseCliArgs(['-w', '--folder', '/v', '-d'], {});
+  assert.equal(cfg.wizard, true);
+  assert.equal(cfg.folder, '/v');
+  assert.equal(cfg.debug, true);
+});
+
 test('parseCliArgs returns help flag', () => {
   const cfg = parseCliArgs(['--help'], {});
   assert.equal(cfg.help, true);
@@ -148,6 +167,7 @@ test('parseCliArgs throws on an invalid --size value', () => {
 });
 
 test('USAGE mentions all parameters', () => {
+  assert.match(USAGE, /--wizard/);
   assert.match(USAGE, /--folder/);
   assert.match(USAGE, /--ffmpeg/);
   assert.match(USAGE, /--ffprobe/);

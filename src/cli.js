@@ -14,10 +14,16 @@ export class CliError extends Error {
 export const USAGE = `auto720p — re-encode MP4/MKV videos above 720p to H.265
 
 Usage:
+  auto720p -w                                  (guided setup wizard)
   auto720p --folder <path> [--ffmpeg <path>] [--ffprobe <path>] [--exclude <dir>] [-x <pattern>] [-s <size>] [-i] [-r] [-fhd] [-m] [-d]
 
 Parameters:
-  -f, --folder    Root folder to scan recursively for .mp4/.mkv files (required)
+  -w, --wizard    Guided setup: answer a short series of questions (folder,
+                  size, mode, …) to build the configuration. Press Enter to
+                  accept each default. Options you already pass on the command
+                  line are skipped. A good starting point for new users.
+  -f, --folder    Root folder to scan recursively for .mp4/.mkv files (required
+                  unless --wizard is used)
       --ffmpeg    Path to ffmpeg binary (default: ffmpeg from PATH)
       --ffprobe   Path to ffprobe binary (default: ffprobe from PATH)
       --exclude   Directory to skip while scanning; repeatable. Absolute or
@@ -64,6 +70,7 @@ export function parseCliArgs(argv, env = {}, cwd = process.cwd()) {
     ({ values } = parseArgs({
       args,
       options: {
+        wizard: { type: 'boolean', short: 'w' },
         folder: { type: 'string', short: 'f' },
         ffmpeg: { type: 'string' },
         ffprobe: { type: 'string' },
@@ -87,8 +94,10 @@ export function parseCliArgs(argv, env = {}, cwd = process.cwd()) {
   if (values.help) return { help: true };
   if (values.version) return { version: true };
 
+  const wizard = Boolean(values.wizard);
   const folder = values.folder ?? env.AUTO720P_FOLDER;
-  if (!folder) {
+  // --folder is required unless the wizard will ask for it.
+  if (!folder && !wizard) {
     throw new CliError(`missing required parameter: --folder\n\n${USAGE}`);
   }
 
@@ -103,6 +112,7 @@ export function parseCliArgs(argv, env = {}, cwd = process.cwd()) {
   return {
     help: false,
     version: false,
+    wizard,
     folder,
     ffmpeg: values.ffmpeg ?? env.AUTO720P_FFMPEG ?? 'ffmpeg',
     ffprobe: values.ffprobe ?? env.AUTO720P_FFPROBE ?? 'ffprobe',

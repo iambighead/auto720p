@@ -1,0 +1,153 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
+import { runWizard } from '../src/wizard.js';
+
+// One "line" of input per question; an empty token means Enter (accept default).
+function fakeInput(tokens) {
+  return Readable.from([`${tokens.join('\n')}\n`]);
+}
+
+function fakeOutput() {
+  const writes = [];
+  return {
+    writes,
+    isTTY: false,
+    write(s) { writes.push(String(s)); return true; },
+  };
+}
+
+// The config parseCliArgs produces when only --wizard was given (nothing else).
+function baseConfig(overrides = {}) {
+  return {
+    help: false,
+    version: false,
+    wizard: true,
+    folder: undefined,
+    ffmpeg: 'ffmpeg',
+    ffprobe: 'ffprobe',
+    exclude: [],
+    exRegex: [],
+    minSize: null,
+    interactive: false,
+    remove: false,
+    fullHd: false,
+    mirror: false,
+    debug: false,
+    ...overrides,
+  };
+}
+
+const CWD = '/base';
+
+test('wizard asks every question and Enter accepts all defaults', async () => {
+  const config = baseConfig();
+  const output = fakeOutput();
+  // 7 questions, all answered with Enter.
+  await runWizard(config, { input: fakeInput(['', '', '', '', '', '', '']), output, cwd: CWD });
+
+  assert.equal(config.folder, CWD, 'folder defaults to cwd');
+  assert.equal(config.minSize, null, 'size defaults to none');
+  assert.equal(config.fullHd, false);
+  assert.equal(config.mirror, false);
+  assert.equal(config.interactive, false);
+  assert.equal(config.remove, false);
+  assert.equal(config.debug, false);
+});
+
+test('wizard applies typed answers', async () => {
+  const config = baseConfig();
+  const output = fakeOutput();
+  // folder, size, fullhd, mirror, interactive, remove, debug
+  await runWizard(config, {
+    input: fakeInput(['/videos', '2G', 'y', 'n', 'y', 'y', 'n']),
+    output,
+    cwd: CWD,
+  });
+
+  assert.equal(config.folder, '/videos');
+  assert.equal(config.minSize, 2 * 1024 ** 3, '2G parsed to bytes');
+  assert.equal(config.fullHd, true);
+  assert.equal(config.mirror, false);
+  assert.equal(config.interactive, true);
+  assert.equal(config.remove, true);
+  assert.equal(config.debug, false);
+});
+
+test('wizard skips questions for options already provided', async () => {
+  // folder and debug are already set; the wizard must not ask about them.
+  const config = baseConfig({ folder: '/given', debug: true });
+  const output = fakeOutput();
+  // Remaining questions: size, fullhd, mirror, interactive, remove (5 answers).
+  await runWizard(config, {
+    input: fakeInput(['500M', 'n', 'y', 'n', 'n']),
+    output,
+    cwd: CWD,
+  });
+
+  assert.equal(config.folder, '/given', 'provided folder is kept');
+  assert.equal(config.debug, true, 'provided debug is kept');
+  assert.equal(config.minSize, 500 * 1024 ** 2);
+  assert.equal(config.fullHd, false);
+  assert.equal(config.mirror, true);
+  assert.equal(config.interactive, false);
+  assert.equal(config.remove, false);
+  // The folder prompt must not appear since folder was provided.
+  assert.ok(!output.writes.join('').includes('Folder to scan'), 'folder question skipped');
+});
+
+test('wizard re-asks on an invalid size', async () => {
+  const config = baseConfig();
+  const output = fakeOutput();
+  // folder=Enter, size='abc' (invalid) then '500M', rest Enter.
+  await runWizard(config, {
+    input: fakeInput(['', 'abc', '500M', '', '', '', '', '']),
+    output,
+    cwd: CWD,
+  });
+
+  assert.equal(config.minSize, 500 * 1024 ** 2);
+  assert.ok(output.writes.join('').includes('invalid size'), 'error message shown');
+});
+
+test('wizard re-asks on an invalid yes/no answer', async () => {
+  const config = baseConfig();
+  const output = fakeOutput();
+  // folder=Enter, size=Enter, fullhd='maybe' (invalid) then 'y', rest Enter.
+  await runWizard(config, {
+    input: fakeInput(['', '', 'maybe', 'y', '', '', '', '']),
+    output,
+    cwd: CWD,
+  });
+
+  assert.equal(config.fullHd, true);
+  assert.ok(output.writes.join('').includes('please answer y or n'), 'error message shown');
+});
+
+test('wizard falls back to defaults when stdin closes early', async () => {
+  const config = baseConfig();
+  const output = fakeOutput();
+  // Only one answer (folder); the stream then closes — the rest default.
+  await runWizard(config, { input: fakeInput(['/videos']), output, cwd: CWD });
+
+  assert.equal(config.folder, '/videos');
+  assert.equal(config.minSize, null);
+  assert.equal(config.debug, false);
+});
+
+test('wizard shows an explanation and default for each question', async () => {
+  const config = baseConfig();
+  const output = fakeOutput();
+  await runWizard(config, { input: fakeInput(['', '', '', '', '', '', '']), output, cwd: CWD });
+
+  const all = output.writes.join('');
+  assert.ok(all.includes('auto720p setup wizard'), 'intro shown');
+  assert.ok(all.includes('Folder to scan'), 'folder question shown');
+  assert.ok(all.includes(`[${CWD}]`), 'folder default shown');
+  assert.ok(all.includes('Root folder to scan recursively'), 'folder explanation shown');
+  assert.ok(all.includes('Minimum file size'), 'size question shown');
+  assert.ok(all.includes('Full HD mode?'), 'fullhd question shown');
+  assert.ok(all.includes('Mirror mode?'), 'mirror question shown');
+  assert.ok(all.includes('Remove original files?'), 'remove question shown');
+  assert.ok(all.includes('Debug output?'), 'debug question shown');
+});
