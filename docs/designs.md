@@ -75,7 +75,7 @@ no `node_modules` to embed, and keeps the build simple.
 
 ```
 auto720p --folder <path> [--ffmpeg <path>] [--ffprobe <path>] [--exclude <dir>]
-         [-s <size>] [-i] [-r] [-fhd] [-m] [-d] [-v] [-h]
+         [-x <pattern>] [-s <size>] [-i] [-r] [-fhd] [-m] [-d] [-v] [-h]
 ```
 
 | Parameter   | Env var           | Required | Default    | Meaning |
@@ -84,6 +84,7 @@ auto720p --folder <path> [--ffmpeg <path>] [--ffprobe <path>] [--exclude <dir>]
 | `--ffmpeg`      | `AUTO720P_FFMPEG`  | no       | `ffmpeg`   | Path to ffmpeg binary |
 | `--ffprobe`     | `AUTO720P_FFPROBE` | no       | `ffprobe`  | Path to ffprobe binary |
 | `--exclude`     | —                 | no       | —          | Directory to skip while scanning; repeatable. Absolute or relative to the current folder |
+| `-x, --exregex` | —                 | no       | —          | Skip files and folders whose name matches this glob pattern; repeatable. Only `*` (any run of characters) and `?` (one character) are wildcards; everything else is literal; the whole name must match |
 | `-s, --size`    | —                 | no       | —          | Skip videos smaller than this size (not probed or queued). Suffix `G`/`M` (e.g. `2G`, `500M`) |
 | `-i, --interactive` | —             | no       | —          | After scanning, pick which queued videos to process |
 | `-r, --remove`  | —                 | no       | —          | Remove the original files after conversion (by default the originals are kept; the size check applies only with this flag) |
@@ -132,10 +133,22 @@ test/
 
 ### 6.2 `scanner.js`
 
-- `scanMp4Files(root, { readdir })` → sorted array of absolute file paths.
+- `scanMp4Files(root, { readdir, exclude, exRegex })` → sorted array of
+  absolute file paths.
 - Recursive via `readdir(dir, { withFileTypes: true })`; recurses into
   directories, collects entries whose name ends with `.mp4` or `.mkv`
   (case-insensitive).
+- `exclude` lists directories to skip (and everything beneath them); entries
+  may be absolute or relative to the current folder.
+- `exRegex` lists glob patterns (from `--exregex`); any file or directory
+  whose **name** matches a pattern is skipped, and a matching directory is
+  pruned with everything beneath it. Matching is done by `matchesGlob`.
+- `matchesGlob(name, pattern)` — pure, dependency-free glob matcher: only
+  `*` (any run of characters, including none) and `?` (exactly one character)
+  are wildcards; every other character (including regex metacharacters like
+  `.` `[` `{`) is literal. The whole name must match (anchored). This is
+  deliberately narrower than `path.matchesGlob`, which also interprets `[...]`
+  / `{...}` / `**` and does not let `*` match the empty string.
 - `readdir` is injectable for tests; default is `fs.promises.readdir`.
 - Symlinked directories are not followed (avoids loops); symlinked files are
   ignored.
@@ -377,12 +390,13 @@ Pipeline per invocation:
 
 1. Parse/validate CLI config (done in `index.js`, passed in).
 2. With `--debug`, announce each active switch (`--fullhd`, `--mirror`,
-   `--remove`, `--size`, `--interactive`) as a `d` debug line before scanning.
-   (The `--debug` notice itself is omitted — it would only print when debug is
-   already on.)
-3. Scan folder → list of MP4/MKV paths. The `scanning <folder> ...` line shows
-   a spinner while scanning, then settles into an `i` info line; print
-   `found N video file(s), probing ...`.
+   `--exregex`, `--remove`, `--size`, `--interactive`) as a `d` debug line
+   before scanning. (The `--debug` notice itself is omitted — it would only
+   print when debug is already on.)
+3. Scan folder → list of MP4/MKV paths, applying `--exclude` (directories) and
+   `--exregex` (name glob patterns; a matching folder is pruned with everything
+   beneath it). The `scanning <folder> ...` line shows a spinner while scanning,
+   then settles into an `i` info line; print `found N video file(s), probing ...`.
 4. For each file (sequentially, with a spinner): apply the `--size` filter
    (files below the threshold are skipped before probing), then probe height.
    - Default mode (exclusive): height ≤ threshold (720, or 1080 with

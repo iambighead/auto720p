@@ -75,6 +75,16 @@ test('parseCliArgs keeps absolute --exclude unchanged regardless of cwd', () => 
   assert.deepEqual(cfg.exclude, ['/abs/dir']);
 });
 
+test('parseCliArgs parses -x / --exregex as a repeatable array', () => {
+  const cfg = parseCliArgs(['--folder', '/v', '-x', '*.tmp', '--exregex', 'temp*'], {});
+  assert.deepEqual(cfg.exRegex, ['*.tmp', 'temp*']);
+});
+
+test('parseCliArgs defaults exRegex to an empty array', () => {
+  const cfg = parseCliArgs(['--folder', '/v'], {});
+  assert.deepEqual(cfg.exRegex, []);
+});
+
 test('parseCliArgs defaults exclude to an empty array', () => {
   const cfg = parseCliArgs(['--folder', '/v'], {});
   assert.deepEqual(cfg.exclude, []);
@@ -142,6 +152,7 @@ test('USAGE mentions all parameters', () => {
   assert.match(USAGE, /--ffmpeg/);
   assert.match(USAGE, /--ffprobe/);
   assert.match(USAGE, /--exclude/);
+  assert.match(USAGE, /--exregex/);
   assert.match(USAGE, /--size/);
   assert.match(USAGE, /--interactive/);
   assert.match(USAGE, /--remove/);

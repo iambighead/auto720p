@@ -1144,6 +1144,21 @@ test('run --mirror prints the mode debug notice', async () => {
   assert.match(notice[1], /at or above 720p/);
 });
 
+test('run --exregex prints the exclusion debug notice', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 } });
+  await run({ ...config, exRegex: ['*.tmp', 'temp*'], debug: true }, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  const notice = ui.events.find((e) => e[0] === 'debug' && e[1].includes('excluding names matching:'));
+  assert.ok(notice, 'expected the --exregex debug notice');
+  assert.match(notice[1], /\*\.tmp, temp\*/);
+});
+
 // --- VRAM-aware lookahead adaptation ---
 
 /** Extract the -rc-lookahead value from the NVENC conversion call. */

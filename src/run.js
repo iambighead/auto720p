@@ -79,6 +79,9 @@ export async function run(config, deps = {}) {
       if (config.mirror) {
         ui.debug(`mirror mode: re-encoding at the original resolution (H.265 + MP3 only, no downscaling), selecting videos at or above ${heightThreshold}p (--mirror)`);
       }
+      if (config.exRegex?.length) {
+        ui.debug(`excluding names matching: ${config.exRegex.join(', ')} (--exregex)`);
+      }
       if (config.remove) {
         ui.debug('original files will be removed after conversion (--remove)');
       }
@@ -92,7 +95,11 @@ export async function run(config, deps = {}) {
     // Spin while scanning, then settle the line into a normal "i" info line.
     const scanText = `scanning ${folder} for video files...`;
     ui.startSpinner(scanText);
-    const files = await scanMp4Files(folder, { readdir, exclude: config.exclude ?? [] });
+    const files = await scanMp4Files(folder, {
+      readdir,
+      exclude: config.exclude ?? [],
+      exRegex: config.exRegex ?? [],
+    });
     ui.spinnerToInfo(scanText);
     ui.info(`found ${files.length} video file(s), probing ...`);
 

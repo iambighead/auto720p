@@ -14,7 +14,7 @@ export class CliError extends Error {
 export const USAGE = `auto720p — re-encode MP4/MKV videos above 720p to H.265
 
 Usage:
-  auto720p --folder <path> [--ffmpeg <path>] [--ffprobe <path>] [--exclude <dir>] [-s <size>] [-i] [-r] [-fhd] [-m] [-d]
+  auto720p --folder <path> [--ffmpeg <path>] [--ffprobe <path>] [--exclude <dir>] [-x <pattern>] [-s <size>] [-i] [-r] [-fhd] [-m] [-d]
 
 Parameters:
   -f, --folder    Root folder to scan recursively for .mp4/.mkv files (required)
@@ -22,6 +22,12 @@ Parameters:
       --ffprobe   Path to ffprobe binary (default: ffprobe from PATH)
       --exclude   Directory to skip while scanning; repeatable. Absolute or
                   relative to the current folder.
+  -x, --exregex   Skip files and folders whose name matches this glob pattern;
+                  repeatable. Only * (any run of characters) and ? (one
+                  character) are wildcards; everything else is literal. The
+                  whole name must match (e.g. *.out.mk4 matches aaa.out.mk4
+                  but not abcout.mk4). A matching folder is skipped with
+                  everything beneath it.
   -s, --size      Skip videos smaller than this size; they are not probed or
                   queued. Suffix G for gigabytes, M for megabytes (e.g. 2G, 500M).
   -i, --interactive
@@ -62,6 +68,7 @@ export function parseCliArgs(argv, env = {}, cwd = process.cwd()) {
         ffmpeg: { type: 'string' },
         ffprobe: { type: 'string' },
         exclude: { type: 'string', multiple: true },
+        exregex: { type: 'string', short: 'x', multiple: true },
         size: { type: 'string', short: 's' },
         interactive: { type: 'boolean', short: 'i' },
         remove: { type: 'boolean', short: 'r' },
@@ -100,6 +107,7 @@ export function parseCliArgs(argv, env = {}, cwd = process.cwd()) {
     ffmpeg: values.ffmpeg ?? env.AUTO720P_FFMPEG ?? 'ffmpeg',
     ffprobe: values.ffprobe ?? env.AUTO720P_FFPROBE ?? 'ffprobe',
     exclude: (values.exclude ?? []).map((dir) => path.resolve(cwd, dir)),
+    exRegex: values.exregex ?? [],
     minSize,
     interactive: Boolean(values.interactive),
     remove: Boolean(values.remove),

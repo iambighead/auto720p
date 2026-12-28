@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { scanMp4Files } from '../src/scanner.js';
+import { scanMp4Files, matchesGlob } from '../src/scanner.js';
 
 async function makeFixture() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'auto720p-scan-'));
@@ -106,4 +106,67 @@ test('scanMp4Files returns nothing when the root itself is excluded', async () =
   const root = await makeFixture();
   const files = await scanMp4Files(root, { exclude: [root] });
   assert.deepEqual(files, []);
+});
+
+// --- matchesGlob (--exregex) ---
+
+test('matchesGlob: * and ? are the only wildcards, whole name must match', () => {
+  // The documented example: *.out.mk4 matches aaa.out.mk4, not abcout.mk4.
+  assert.equal(matchesGlob('aaa.out.mk4', '*.out.mk4'), true);
+  assert.equal(matchesGlob('abcout.mk4', '*.out.mk4'), false);
+  // * matches any run of characters, including none.
+  assert.equal(matchesGlob('.mp4', '*.mp4'), true);
+  assert.equal(matchesGlob('movie.mp4', '*.mp4'), true);
+  // ? matches exactly one character.
+  assert.equal(matchesGlob('a.mp4', '?.mp4'), true);
+  assert.equal(matchesGlob('ab.mp4', '?.mp4'), false);
+  // Whole-name (anchored) match; dots are literal.
+  assert.equal(matchesGlob('movie.mp4', 'movie'), false);
+  assert.equal(matchesGlob('movie.mp4', 'movie.mp4'), true);
+  assert.equal(matchesGlob('movie.mp4', 'movie.mk4'), false);
+});
+
+test('matchesGlob: regex metacharacters are literal, not glob syntax', () => {
+  // [ ] { } are literal characters, not character classes / brace expansion.
+  assert.equal(matchesGlob('a[1].mp4', 'a[1].mp4'), true);
+  assert.equal(matchesGlob('ax.mp4', 'a[xy].mp4'), false);
+  assert.equal(matchesGlob('{a,b}.mp4', '{a,b}.mp4'), true);
+  assert.equal(matchesGlob('a.mp4', '{a,b}.mp4'), false);
+});
+
+test('scanMp4Files exRegex skips matching files', async () => {
+  const root = await makeFixture();
+  const files = await scanMp4Files(root, { exRegex: ['a.mp4'] });
+  const names = files.map((f) => path.basename(f));
+  assert.ok(!names.includes('a.mp4'), 'a.mp4 matches the pattern and is skipped');
+  assert.ok(names.includes('b.MP4'), 'b.MP4 does not match and is kept');
+});
+
+test('scanMp4Files exRegex prunes a matching folder and everything beneath it', async () => {
+  const root = await makeFixture();
+  // sub/ contains e.mp4 and nested/f.mp4; pruning "sub" must remove both.
+  const files = await scanMp4Files(root, { exRegex: ['sub'] });
+  const names = files.map((f) => path.relative(root, f)).sort();
+  assert.deepEqual(names, ['a.mp4', 'b.MP4', 'e.mkv', 'f.MKV']);
+});
+
+test('scanMp4Files exRegex does not over-match a sibling with a shared prefix', async () => {
+  const root = await makeFixture();
+  await fs.mkdir(path.join(root, 'subother'));
+  await fs.writeFile(path.join(root, 'subother', 'g.mp4'), 'x');
+  const files = await scanMp4Files(root, { exRegex: ['sub'] });
+  const names = files.map((f) => path.basename(f));
+  assert.ok(names.includes('g.mp4'), 'subother must not be pruned by "sub"');
+  assert.ok(!names.includes('e.mp4'), 'sub must be pruned');
+});
+
+test('scanMp4Files supports multiple exRegex patterns', async () => {
+  const root = await makeFixture();
+  await fs.writeFile(path.join(root, 'skipme.mp4'), 'x');
+  await fs.writeFile(path.join(root, 'temp.mkv'), 'x');
+  const files = await scanMp4Files(root, { exRegex: ['skipme.mp4', 'temp.*'] });
+  const names = files.map((f) => path.basename(f)).sort();
+  assert.ok(!names.includes('skipme.mp4'));
+  assert.ok(!names.includes('temp.mkv'));
+  assert.ok(names.includes('a.mp4'));
 });

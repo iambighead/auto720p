@@ -15,7 +15,10 @@ for deployment. Zero runtime dependencies.
 
 ## How it works
 
-1. Recursively scan `--folder` for `*.mp4` and `*.mkv` files.
+1. Recursively scan `--folder` for `*.mp4` and `*.mkv` files, skipping
+   `--exclude` directories and any file or folder whose name matches an
+   `--exregex` glob pattern (a matching folder is skipped with everything
+   beneath it).
 2. Probe each file with `ffprobe`. Files **≤ 720p** are skipped; files
    **> 720p** are queued. With `-m` / `--mirror` the threshold is inclusive:
    files **≥ 720p** are queued (and **≥ 1080p** with `--fullhd`).
@@ -97,6 +100,7 @@ node src/index.js --folder /path/to/videos --ffmpeg /usr/bin/ffmpeg --ffprobe /u
 | `--ffmpeg`      | `AUTO720P_FFMPEG`  | no       | `ffmpeg`   | Path to ffmpeg binary |
 | `--ffprobe`     | `AUTO720P_FFPROBE` | no       | `ffprobe`  | Path to ffprobe binary |
 | `--exclude`     | —                 | no       | —          | Directory to skip while scanning; repeatable. Absolute or relative to the current folder |
+| `-x, --exregex` | —                 | no       | —          | Skip files and folders whose name matches this glob pattern; repeatable. Only `*` (any run of characters) and `?` (one character) are wildcards; everything else is literal; the whole name must match (e.g. `*.out.mk4` matches `aaa.out.mk4` but not `abcout.mk4`) |
 | `-s, --size`    | —                 | no       | —          | Skip videos smaller than this size (not probed or queued). Suffix `G` for gigabytes, `M` for megabytes (e.g. `2G`, `500M`) |
 | `-i, --interactive` | —             | no       | —          | After scanning, pick which queued videos to process |
 | `-r, --remove`  | —                 | no       | —          | Remove the original files after conversion (by default the originals are kept; the size check applies only with this flag) |
