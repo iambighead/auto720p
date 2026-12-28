@@ -83,6 +83,9 @@ export async function runWizard(config, {
       if (answer === null) return; // ignore any other key
       input.setRawMode(false);
       input.removeListener('keypress', onKey);
+      // Move to the next line: the keypress is echoed in place (raw mode has
+      // no auto-newline), so without this the next prompt would run into it.
+      output.write('\n');
       resolve(answer);
     };
     input.on('keypress', onKey);

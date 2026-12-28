@@ -177,7 +177,7 @@ test('wizard yes/no questions answer with a single keypress on a TTY (no Enter)'
   // yes/no answered by a bare keypress.
   const config = baseConfig({ folder: '/given', minSize: 1024 });
   const input = fakeTtyInput();
-  const { output } = fakeTtyOutput();
+  const { output, writes } = fakeTtyOutput();
 
   // One keypress per yes/no prompt, in order: fullhd, mirror, interactive,
   // remove, debug. Each is pushed when its prompt is drawn; the keypress is
@@ -202,6 +202,12 @@ test('wizard yes/no questions answer with a single keypress on a TTY (no Enter)'
   assert.equal(config.remove, false);
   assert.equal(config.debug, false);
   assert.equal(input.isRaw, false, 'raw mode is restored after the wizard');
+  // After each bare keypress the wizard emits a newline so the next prompt
+  // starts on a fresh line (raw mode has no auto-newline). The intro and
+  // prompts embed their newlines in larger chunks, so standalone '\n' writes
+  // come only from the yes/no answers — one per question.
+  assert.equal(writes.filter((w) => w === '\n').length, answers.length,
+    'a newline follows each yes/no keypress');
 });
 
 test('wizard yes/no Enter keypress on a TTY accepts the default', async () => {
