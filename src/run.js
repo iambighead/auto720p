@@ -260,20 +260,12 @@ export async function run(config, deps = {}) {
         outputComplete = true;
 
         // The verification line names the new file (the output), not the
-        // source: that is the file being checked.
+        // source: that is the file being checked. The spinner keeps spinning
+        // throughout; decode progress appends a "  42%" suffix to the same
+        // line, and with no progress info (unknown duration) the plain
+        // spinner line shows.
         const verifyName = path.basename(output);
         ui.startSpinner(`verifying ${verifyName}`);
-        // The first progress fraction replaces the spinner with a bare
-        // percentage line; with an unknown duration (or a child that emits no
-        // progress at all) the spinner keeps spinning as the fallback.
-        let verifyProgressShown = false;
-        const reportVerifyProgress = (fraction) => {
-          if (!verifyProgressShown) {
-            verifyProgressShown = true;
-            ui.stopSpinner();
-          }
-          ui.progressText(`verifying ${verifyName}`, fraction);
-        };
         let verdict;
         try {
           verdict = await verifyOutput(file, output, {
@@ -285,8 +277,8 @@ export async function run(config, deps = {}) {
             // of leaving it orphaned (currentChild still points at the finished
             // conversion child until this replaces it).
             onChild: (child) => { currentChild = child; },
-            // Decode percentage, when the duration is known (see above).
-            onProgress: reportVerifyProgress,
+            // Decode percentage appended to the spinner line (see above).
+            onProgress: (fraction) => ui.spinnerProgress(fraction),
             // Only --remove deletes the original, so the size check guards
             // the deletion; by default the original is kept and it is moot.
             requireSmaller: Boolean(config.remove),
@@ -298,7 +290,6 @@ export async function run(config, deps = {}) {
           });
         } finally {
           ui.stopSpinner();
-          ui.progressDone();
         }
 
         if (!verdict.ok) {

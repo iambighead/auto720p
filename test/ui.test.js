@@ -120,47 +120,86 @@ test('progress omits the eta suffix when empty', () => {
   assert.ok(!out.includes('left'));
 });
 
-test('progressText draws a bare percentage in place on a TTY', () => {
+test('spinnerProgress appends a percentage suffix to the active spinner line', () => {
   const stream = fakeStream();
-  const ui = createUi({ stream, isTTY: true, colorEnabled: false });
-  ui.progressText('verifying a.mp4', 0.42);
-  ui.progressText('verifying a.mp4', 1);
-  const out = stream.written.join('');
-  assert.ok(out.includes('verifying a.mp4  42%'), `expected "verifying a.mp4  42%", got "${out}"`);
-  assert.ok(out.includes('verifying a.mp4 100%'));
-  assert.ok(!out.includes('█'), 'no bar characters');
+  const timer = fakeTimer();
+  const ui = createUi({
+    stream, isTTY: true, colorEnabled: false,
+    setIntervalFn: timer.setInterval, clearIntervalFn: timer.clearInterval,
+  });
+
+  ui.startSpinner('verifying a.mp4.265.mp4');
+  ui.spinnerProgress(0.42);
+  timer.tick();
+  const out = stripAnsi(stream.written.join(''));
+  assert.ok(out.includes('verifying a.mp4.265.mp4  42%'), `expected the suffix on the spinner line, got "${out}"`);
+  assert.ok(out.includes('⠋'), 'the spinner frame stays in front');
 });
 
-test('progressText clamps out-of-range fractions', () => {
+test('spinnerProgress clamps out-of-range fractions', () => {
   const stream = fakeStream();
-  const ui = createUi({ stream, isTTY: true, colorEnabled: false });
-  ui.progressText('a.mp4', -1);
-  ui.progressText('a.mp4', 2);
-  const out = stream.written.join('');
-  assert.ok(out.includes('a.mp4   0%'), `expected "a.mp4   0%", got "${out}"`);
-  assert.ok(out.includes('a.mp4 100%'));
+  const timer = fakeTimer();
+  const ui = createUi({
+    stream, isTTY: true, colorEnabled: false,
+    setIntervalFn: timer.setInterval, clearIntervalFn: timer.clearInterval,
+  });
+
+  ui.startSpinner('a.mp4');
+  ui.spinnerProgress(-1);
+  timer.tick();
+  ui.spinnerProgress(2);
+  timer.tick();
+  const out = stripAnsi(stream.written.join(''));
+  assert.ok(out.includes('a.mp4   0%'), `expected 0%, got "${out}"`);
+  assert.ok(out.includes('a.mp4 100%'), `expected 100%, got "${out}"`);
 });
 
-test('progressText draws nothing when not a TTY', () => {
+test('spinnerProgress draws nothing when the spinner is not active (non-TTY)', () => {
   const stream = fakeStream();
   stream.isTTY = false;
   const ui = createUi({ stream, isTTY: false, colorEnabled: false });
-  ui.progressText('verifying a.mp4', 0.5);
+  ui.startSpinner('verifying a.mp4');
+  ui.spinnerProgress(0.5);
   assert.equal(stream.written.join(''), '');
 });
 
-test('progressText redraws trimmed at the new width when the terminal is resized', () => {
+test('startSpinner resets a stale percentage suffix', () => {
   const stream = fakeStream();
-  stream.columns = 30;
-  const ui = createUi({ stream, isTTY: true, colorEnabled: false });
+  const timer = fakeTimer();
+  const ui = createUi({
+    stream, isTTY: true, colorEnabled: false,
+    setIntervalFn: timer.setInterval, clearIntervalFn: timer.clearInterval,
+  });
+
+  ui.startSpinner('verifying a.mp4');
+  ui.spinnerProgress(0.42);
+  timer.tick();
+  // A new spinner (e.g. the next file's probe) must not inherit the suffix.
+  ui.startSpinner('probing b.mp4');
+  timer.tick();
+  const out = stripAnsi(stream.written.join(''));
+  assert.ok(out.includes('probing b.mp4'), 'new spinner line drawn');
+  const lastLine = out.split('\r\x1b[K').pop();
+  assert.ok(!lastLine.includes('%'), `stale suffix leaked into the new line: "${lastLine}"`);
+});
+
+test('spinnerProgress suffix survives a terminal resize', () => {
+  const stream = fakeStream();
+  stream.columns = 40;
+  const timer = fakeTimer();
+  const ui = createUi({
+    stream, isTTY: true, colorEnabled: false,
+    setIntervalFn: timer.setInterval, clearIntervalFn: timer.clearInterval,
+  });
   const lastDrawn = () => stripAnsi(stream.written.join('').split('\r\x1b[K').pop());
 
-  ui.progressText('verifying a-very-long-filename.mp4', 0.5);
-  assert.ok(lastDrawn().length <= 30, `drawn line exceeds 30 columns: "${lastDrawn()}"`);
+  ui.startSpinner('verifying a.mp4.265.mp4');
+  ui.spinnerProgress(0.5);
+  assert.ok(lastDrawn().includes('50%'), 'suffix drawn');
 
-  stream.columns = 20;
+  stream.columns = 60;
   stream.emit('resize');
-  assert.ok(lastDrawn().length <= 20, `redrawn line exceeds 20 columns: "${lastDrawn()}"`);
+  assert.ok(lastDrawn().includes('50%'), 'suffix survives the resize redraw');
 });
 
 test('spinner advances frames with injected timer', () => {

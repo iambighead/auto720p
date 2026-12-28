@@ -351,9 +351,11 @@ Three checks, all must pass:
     optional ETA suffix (TTY), or a milestone-only plain line when piped.
   - `progressIndeterminate(label)` — activity indicator (label + cycling frame)
     for when the source duration is unknown and no fraction can be computed.
-  - `progressText(label, fraction)` — in-place bare percentage (`label  42%`,
-    no bar); TTY only, silent when piped. Used by the verification step, which
-    has no ETA and needs no bar.
+  - `spinnerProgress(fraction)` — appends a percentage suffix to the active
+    spinner's line (`⠋ verifying movie.mkv.265.mp4  42%`); the spinner keeps
+    animating. Used by the verification step; with no progress info the
+    suffix is never set and the plain spinner line shows. No-op when the
+    spinner is not active (non-TTY).
   - `status(label, state)` — per-file scan lines: red `failed` (✗), green
     `queued` (√), or uncolored `plain` (.) for files at/below the threshold.
   - `debug(text)` — a `d`-marked line printed only under `--debug` (switch
@@ -386,10 +388,10 @@ Pipeline per invocation:
    - convert with a progress bar (rate-adaptive ETA); on NVENC failure, retry
      once with `libx265`;
    - verify output (clean full decode; same subtitle-stream count as the
-     source; the size check applies only with `--remove`). The decode check
-     shows a bare percentage line naming the output file (`verifying
-     movie.mp4.265.mp4  42%`) as it advances; with an unknown duration (or no
-     progress output) the spinner keeps spinning as the fallback;
+     source; the size check applies only with `--remove`). The verifying
+     spinner names the output file and appends a decode percentage as it
+     advances (`⠋ verifying movie.mp4.265.mp4  42%`); with an unknown
+     duration (or no progress output) the same line shows without the `%`;
    - if verify ok → mark done; delete the original with `--remove`, otherwise
      keep it; otherwise keep the original and mark failed with reasons. With
      `--debug`, the failure reason is printed prefixed by the filename.

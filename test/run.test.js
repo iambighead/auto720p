@@ -21,7 +21,7 @@ function fakeUi() {
     status: (label, state, detail) => events.push(['status', label, state, detail]),
     progress: (label, f) => events.push(['progress', label, f]),
     progressIndeterminate: (label) => events.push(['progress-indeterminate', label]),
-    progressText: (label, f) => events.push(['progress-text', label, f]),
+    spinnerProgress: (f) => events.push(['spinner-progress', f]),
     progressDone: () => events.push(['progress-done']),
     summary: (counts) => events.push(['summary', counts]),
   };
@@ -344,7 +344,7 @@ test('run draws the job line at start even when the conversion child is silent',
   assert.ok(startIdx >= 0 && doneIdx >= 0 && startIdx < doneIdx, 'job line drawn before the job closes');
 });
 
-test('run shows a percentage line while verifying when the duration is known', async () => {
+test('run shows a percentage on the verifying spinner when the duration is known', async () => {
   const ui = fakeUi();
   // 5s of a 10s source decoded: the first fraction is 50%, the clean exit
   // completes the line to 100%.
@@ -364,21 +364,18 @@ test('run shows a percentage line while verifying when the duration is known', a
   assert.equal(result.converted, 1);
   const spinStart = ui.events.findIndex((e) => e[0] === 'spin-start' && e[1].startsWith('verifying'));
   assert.ok(spinStart >= 0, 'spinner starts for verification');
+  assert.ok(ui.events[spinStart][1].includes('big.mp4.265.mp4'), 'the spinner names the output file');
   const after = ui.events.slice(spinStart + 1);
-  const spinStop = after.findIndex((e) => e[0] === 'spin-stop');
-  const pct = after.findIndex((e) => e[0] === 'progress-text');
-  const done = after.findIndex((e) => e[0] === 'progress-done');
-  assert.ok(spinStop >= 0 && spinStop < pct, 'the spinner stops before the percentage line draws');
-  assert.ok(done > pct, 'the percentage line is cleared when verification ends');
-  assert.equal(after[pct][1], 'verifying big.mp4.265.mp4', 'the line names the output file');
-  const fractions = after.filter((e) => e[0] === 'progress-text').map((e) => e[2]);
+  const fractions = after.filter((e) => e[0] === 'spinner-progress').map((e) => e[1]);
   assert.deepEqual(fractions, [0.5, 1], '50% while decoding, then completes to 100%');
+  const spinStop = after.findIndex((e) => e[0] === 'spin-stop');
+  assert.ok(spinStop >= 0, 'the spinner stops when verification ends');
 });
 
-test('run falls back to the spinner when verification progress is unavailable', async () => {
+test('run keeps the plain verifying spinner when progress is unavailable', async () => {
   const ui = fakeUi();
   // Duration unknown (the probe reports 0): no fraction can be computed, so
-  // the spinner must keep spinning for the whole verification.
+  // the spinner must keep spinning for the whole verification with no suffix.
   const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 }, duration: '0' });
 
   const result = await run(config, {
@@ -392,8 +389,8 @@ test('run falls back to the spinner when verification progress is unavailable', 
   assert.equal(result.converted, 1);
   const spinStart = ui.events.findIndex((e) => e[0] === 'spin-start' && e[1].startsWith('verifying'));
   assert.ok(spinStart >= 0, 'spinner starts for verification');
-  const pct = ui.events.findIndex((e) => e[0] === 'progress-text');
-  assert.equal(pct, -1, 'no percentage line without progress info');
+  const pct = ui.events.findIndex((e) => e[0] === 'spinner-progress');
+  assert.equal(pct, -1, 'no percentage suffix without progress info');
 });
 
 test('run retries with libx265 when NVENC conversion fails at runtime', async () => {
