@@ -180,7 +180,10 @@ or filesystem needed in unit tests).
   unsupported codec. The original is kept; see the stderr tail in the message.
 - **A file seems stuck** — every `ffmpeg`/`ffprobe` call has a timeout (probe
   60 s, encode 3x the video's play time, verify 1x play time). A hung command
-  is killed, the file is marked failed, and the original is kept.
+  is killed, the file is marked failed, and the original is kept. A corrupt
+  source can also make `ffmpeg` spin without ever reporting progress; the encode
+  has a 5-minute no-progress watchdog that kills it and fails the file, and the
+  job line shows the filename from the moment the encode starts.
 - **`output is not smaller than original`** — the source was already
   efficiently encoded (e.g. low-motion 720p+ H.264). The original is kept.
 - **Permission errors** — the scanned folders must be writable (outputs are

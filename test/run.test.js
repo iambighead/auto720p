@@ -209,6 +209,56 @@ test('run shows indeterminate progress when the duration is unknown', async () =
   );
 });
 
+test('run draws the job line at start even when the conversion child is silent', async () => {
+  const ui = fakeUi();
+  // The conversion child emits NO stdout at all (like a corrupt file that spins
+  // in a decode-error loop) and just exits 0. The job line (filename) must
+  // still be drawn the moment the child spawns, not only when progress lands.
+  const spawn = function (cmd, args) {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.stdout.resume = () => {};
+    const joined = args.join(' ');
+    queueMicrotask(() => {
+      if (joined.includes('--query-gpu=memory.free')) { child.emit('close', 1); return; }
+      if (joined.includes('-show_entries')) {
+        const json = JSON.stringify({
+          streams: [{ index: 0, codec_type: 'video', codec_name: 'h264', width: 1920, height: 1080 }],
+          format: { duration: '10.0', size: '2147483648' },
+        });
+        child.stdout.emit('data', Buffer.from(json));
+        child.emit('close', 0);
+        return;
+      }
+      if (joined.includes('-f null')) { child.emit('close', 0); return; }
+      // conversion: stay completely silent, then exit 0
+      child.emit('close', 0);
+    });
+    return child;
+  };
+
+  const result = await run(config, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+
+  assert.equal(result.converted, 1, 'the silent child still exits 0');
+  const indeterminate = ui.events.filter((e) => e[0] === 'progress-indeterminate');
+  assert.ok(
+    indeterminate.some((e) => e[1] === '1 / 1 - big.mp4'),
+    `job line drawn at start with the job label, got ${JSON.stringify(indeterminate)}`,
+  );
+  // The job line must be drawn BEFORE the conversion finishes: the indeterminate
+  // draw precedes the final progress-done that closes the job.
+  const startIdx = ui.events.findIndex((e) => e[0] === 'progress-indeterminate');
+  const doneIdx = ui.events.findIndex((e) => e[0] === 'progress-done');
+  assert.ok(startIdx >= 0 && doneIdx >= 0 && startIdx < doneIdx, 'job line drawn before the job closes');
+});
+
 test('run retries with libx265 when NVENC conversion fails at runtime', async () => {
   const ui = fakeUi();
   const unlinked = [];

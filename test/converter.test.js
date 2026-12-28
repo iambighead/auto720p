@@ -257,3 +257,66 @@ test('convertTo720p clamps a huge 3x budget to the setTimeout max instead of col
   child.emit('close', 0);
   await pending;
 });
+
+test('convertTo720p calls onStarted once right after spawn', async () => {
+  const spawn = createFakeSpawn({ code: 0 });
+  let started = 0;
+  await convertTo720p('in.mp4', 'out.mp4', {
+    analysis,
+    spawn,
+    onStarted: () => { started += 1; },
+  });
+  assert.equal(started, 1, 'onStarted fires exactly once per conversion');
+});
+
+test('convertTo720p kills the child and rejects when no progress arrives (stall watchdog)', async () => {
+  // A corrupt input can make ffmpeg spin without ever emitting a progress
+  // line. The watchdog must kill the silent child well before the 3x budget.
+  const spawn = createFakeSpawn({ hang: true });
+  const children = [];
+  const pending = convertTo720p('in.mp4', 'out.mp4', {
+    analysis,
+    spawn,
+    onChild: (child) => children.push(child),
+    stallTimeoutMs: 50,
+    timeoutMs: 10_000, // generous overall budget; the watchdog must fire first
+  });
+  await assert.rejects(pending, /ffmpeg stalled for in\.mp4 \(no progress for 0s\)/);
+  assert.equal(children[0].killed, 'SIGKILL', 'the stalled child is killed');
+});
+
+test('convertTo720p stall watchdog is reset by progress lines', async () => {
+  // The child emits one progress line then closes. The stall window is shorter
+  // than the time from spawn to close, but the progress line re-arms it past
+  // the close, so the job must resolve rather than reject as stalled. Without
+  // the reset the watchdog would fire first and the test would reject.
+  const spawn = createFakeSpawn({ hang: true });
+  let child;
+  const pending = convertTo720p('in.mp4', 'out.mp4', {
+    analysis,
+    spawn,
+    onChild: (c) => { child = c; },
+    stallTimeoutMs: 120,
+    timeoutMs: 10_000,
+  });
+  const t1 = setTimeout(() => child.stdout.emit('data', Buffer.from('out_time_ms=5000000\nprogress=continue\n')), 40);
+  const t2 = setTimeout(() => child.emit('close', 0), 80);
+  await pending; // resolves on close; the watchdog was re-armed at 40ms
+  clearTimeout(t1);
+  clearTimeout(t2);
+});
+
+test('convertTo720p does not stall a healthy encode that emits progress continuously', async () => {
+  // Regression guard: a normal encode that keeps emitting progress must never
+  // trip the watchdog even though it runs longer than the stall window.
+  const spawn = createFakeSpawn({
+    chunks: [
+      'out_time_ms=2500000\nprogress=continue\n',
+      'out_time_ms=5000000\nprogress=continue\n',
+      'out_time_ms=10000000\nprogress=end\n',
+    ],
+  });
+  // Stall window far shorter than the (instant) fake encode; progress lines
+  // keep re-arming it, so this resolves cleanly.
+  await convertTo720p('in.mp4', 'out.mp4', { analysis, spawn, stallTimeoutMs: 50 });
+});

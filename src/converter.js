@@ -15,6 +15,14 @@ const UNKNOWN_DURATION_TIMEOUT_MS = 6 * 60 * 60 * 1000; // 6 hours
 // anything larger to 1 ms, killing the child instantly. Clamp to the max.
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
+// A healthy encode emits progress lines continuously (ffmpeg's -progress fires
+// every ~500 ms). A corrupt input can make ffmpeg spin in a decode-error loop
+// that never emits a single line, which would otherwise burn the whole 3x
+// play-time budget. If no progress line arrives within this window the child is
+// considered stalled and killed. Generous enough for slow NAS reads and heavy
+// encodes, which still emit lines; only a truly silent child trips it.
+const STALL_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
+
 /**
  * Output path for a converted file: original name + ".265.mp4".
  * e.g. movie.mp4 -> movie.mp4.265.mp4
@@ -27,7 +35,14 @@ export function outputPathFor(input) {
  * Convert a video to 720p H.265 using the attribute-driven command builder.
  * Reports progress as a 0..1 fraction via onProgress. When the source duration
  * is unknown (durationMs 0) no fraction is possible, so onIndeterminate is
- * called instead as media time advances. Resolves on exit 0, rejects otherwise.
+ * called instead as media time advances. onStarted fires once right after the
+ * child spawns (before any progress can arrive) so the UI can draw the job line
+ * immediately. Resolves on exit 0, rejects otherwise.
+ *
+ * Two budgets bound the child: an overall 3x play-time cap (timeoutMs) and a
+ * no-progress stall watchdog (stallTimeoutMs, default 5 min) that kills a child
+ * which emits no progress line at all — e.g. a corrupt input that makes ffmpeg
+ * spin in a decode-error loop.
  */
 export async function convertTo720p(input, output, {
   ffmpegPath = 'ffmpeg',
@@ -39,8 +54,10 @@ export async function convertTo720p(input, output, {
   onProgress = () => {},
   onIndeterminate = () => {},
   onChild = () => {},
+  onStarted = () => {},
   onCommand = () => {},
   timeoutMs: timeoutOverride,
+  stallTimeoutMs: stallOverride,
 } = {}) {
   const args = [
     '-y',
@@ -64,12 +81,16 @@ export async function convertTo720p(input, output, {
   );
   let lastFraction = 0;
   let lastIndeterminateUs = -1;
+  // Assigned inside the promise to the stall-watchdog reset; called on every
+  // parsed progress line so a live encode never trips the watchdog.
+  let resetStall = () => {};
 
   const handleProgressLine = (line) => {
     const match = /^out_time_ms=(\d+)$/.exec(line.trim());
     if (!match) return;
     const us = Number.parseInt(match[1], 10);
     if (!Number.isFinite(us) || us < 0) return;
+    resetStall();
     if (totalUs <= 0) {
       // Duration unknown: no fraction is possible, but signal activity so the
       // UI can show an indeterminate indicator. Throttle on media-time advance.
@@ -89,12 +110,36 @@ export async function convertTo720p(input, output, {
   return new Promise((resolve, reject) => {
     const child = spawnFn(ffmpegPath, args);
     onChild(child);
+    // The job line is drawn here (before any progress can arrive) so a child
+    // that never emits progress still shows its filename instead of a blank line.
+    onStarted();
     let stderr = '';
     let buffer = '';
     let settled = false;
-    const timer = setTimeout(() => {
+    // Two independent budgets, each clearing the other when it fires:
+    //  - timer: the overall 3x play-time cap.
+    //  - stallTimer: the no-progress watchdog. A corrupt input can make ffmpeg
+    //    spin in a decode-error loop that never emits a progress line, which
+    //    would otherwise burn the whole 3x budget. Reset on every progress line.
+    const stallMs = Math.min(stallOverride ?? STALL_TIMEOUT_MS, MAX_TIMEOUT_MS);
+    let timer = null;
+    let stallTimer = null;
+    const armStall = () => {
+      clearTimeout(stallTimer);
+      stallTimer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        child.kill?.('SIGKILL');
+        reject(new Error(`ffmpeg stalled for ${input} (no progress for ${Math.round(stallMs / 1000)}s)`));
+      }, stallMs);
+    };
+    resetStall = () => { if (!settled) armStall(); };
+    armStall();
+    timer = setTimeout(() => {
       if (settled) return;
       settled = true;
+      clearTimeout(stallTimer);
       child.kill?.('SIGKILL');
       reject(new Error(`ffmpeg timed out for ${input} after ${Math.round(timeoutMs / 1000)}s`));
     }, timeoutMs);
@@ -115,12 +160,14 @@ export async function convertTo720p(input, output, {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearTimeout(stallTimer);
       reject(err);
     });
     child.on('close', (code) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearTimeout(stallTimer);
       if (buffer.trim()) handleProgressLine(buffer.trim());
       if (code === 0) {
         // Complete the bar only when a real fraction exists; with an unknown

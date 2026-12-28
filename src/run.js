@@ -216,6 +216,9 @@ export async function run(config, deps = {}) {
       try {
         // Convert with a progress bar (no spinner, to avoid line contention).
         // If the hardware encoder fails, retry once with the software encoder.
+        // onStarted draws the job line (filename + activity frame) the moment the
+        // child spawns, so the line is never blank even if ffmpeg emits no
+        // progress (e.g. a corrupt input that spins in a decode-error loop).
         try {
           await convertTo720p(file, output, {
             ffmpegPath: ffmpeg,
@@ -224,6 +227,7 @@ export async function run(config, deps = {}) {
             targetHeight: heightThreshold,
             lookahead,
             spawn,
+            onStarted: () => ui.progressIndeterminate(progressLabel),
             onProgress: reportProgress,
             onIndeterminate: reportIndeterminate,
             onChild: (child) => { currentChild = child; },
@@ -242,6 +246,7 @@ export async function run(config, deps = {}) {
             encoder: 'libx265',
             targetHeight: heightThreshold,
             spawn,
+            onStarted: () => ui.progressIndeterminate(progressLabel),
             onProgress: reportProgress,
             onIndeterminate: reportIndeterminate,
             onChild: (child) => { currentChild = child; },

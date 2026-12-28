@@ -403,6 +403,12 @@ folder ──► scanner.js ──► [mp4/mkv paths]
   1x play time, and the nvidia-smi VRAM query 10 s. A timeout kills the child,
   fails that file, and keeps the original. Budgets are clamped to Node's
   `setTimeout` maximum (2^31-1 ms) so a very long video cannot overflow it.
+- The transcode also has a no-progress stall watchdog (5 min): a corrupt input
+  can make ffmpeg spin in a decode-error loop that never emits a progress line,
+  which would otherwise burn the whole 3x play-time budget. If no progress line
+  arrives within the window the child is killed and the file fails. The job line
+  (filename + activity frame) is drawn the moment the child spawns, so the line
+  is never blank even while waiting for the first progress line.
 - A failure on one file never aborts the run; it is recorded and reported in
   the final summary. Exit code 1 if any file failed.
 - Missing/invalid `--folder`, missing binaries (spawn `ENOENT`) are detected
