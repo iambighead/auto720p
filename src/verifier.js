@@ -22,7 +22,9 @@ const MAX_TIMEOUT_MS = 2_147_483_647;
  * Returns { ok, reasons }. spawn and stat are injectable for tests.
  * `onChild` receives the decode child as soon as it is spawned so the caller
  * can track it (e.g. to kill it on an interrupting signal instead of leaving
- * it orphaned).
+ * it orphaned). `onProgress` receives a 0..1 fraction as the decode check
+ * advances; it is never called when the duration is unknown (no fraction is
+ * possible), so callers can fall back to an indeterminate indicator.
  */
 export async function verifyOutput(input, output, {
   ffmpegPath = 'ffmpeg',
@@ -32,12 +34,13 @@ export async function verifyOutput(input, output, {
   requireSmaller = true,
   expectedSubtitles = null,
   onChild = () => {},
+  onProgress = () => {},
   durationMs = 0,
   timeoutMs: timeoutOverride,
 } = {}) {
   const reasons = [];
 
-  const decode = await runDecodeCheck(spawnFn, ffmpegPath, output, onChild, durationMs, timeoutOverride);
+  const decode = await runDecodeCheck(spawnFn, ffmpegPath, output, onChild, durationMs, timeoutOverride, onProgress);
   if (decode !== null) reasons.push(decode);
 
   // The builder maps every subtitle stream of the source, so the output must
@@ -66,11 +69,14 @@ export async function verifyOutput(input, output, {
   return { ok: reasons.length === 0, reasons };
 }
 
-function runDecodeCheck(spawnFn, ffmpegPath, output, onChild, durationMs, timeoutOverride) {
+function runDecodeCheck(spawnFn, ffmpegPath, output, onChild, durationMs, timeoutOverride, onProgress) {
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawnFn(ffmpegPath, ['-v', 'error', '-i', output, '-f', 'null', '-']);
+      // -progress pipe:1 emits out_time_ms lines on stdout (independent of the
+      // -v error log level) so the caller can show a decode percentage;
+      // -nostats keeps stderr clean for the error check.
+      child = spawnFn(ffmpegPath, ['-v', 'error', '-progress', 'pipe:1', '-nostats', '-i', output, '-f', 'null', '-']);
     } catch (err) {
       // A synchronous spawn throw (e.g. invalid args) must not reject: this
       // function always resolves, matching the async 'error' path below.
@@ -93,7 +99,33 @@ function runDecodeCheck(spawnFn, ffmpegPath, output, onChild, durationMs, timeou
       child.kill?.('SIGKILL');
       resolve(`decode check timed out after ${Math.round(timeoutMs / 1000)}s`);
     }, timeoutMs);
+
+    // Progress parsing mirrors converter.js: ffmpeg out_time_ms is in
+    // microseconds; durationMs is in milliseconds. With an unknown duration
+    // there is no total, so no fraction is ever reported.
+    const totalUs = durationMs > 0 ? durationMs * 1000 : 0;
+    let lastFraction = 0;
+    let buffer = '';
+    const handleProgressLine = (line) => {
+      if (totalUs <= 0) return;
+      const match = /^out_time_ms=(\d+)$/.exec(line.trim());
+      if (!match) return;
+      const us = Number.parseInt(match[1], 10);
+      if (!Number.isFinite(us) || us < 0) return;
+      const frac = Math.min(1, us / totalUs);
+      if (frac > lastFraction) {
+        lastFraction = frac;
+        onProgress(frac);
+      }
+    };
+
     child.stdout?.resume?.();
+    child.stdout?.on('data', (chunk) => {
+      buffer += chunk;
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const line of lines) handleProgressLine(line);
+    });
     child.stderr.on('data', (d) => { stderr += d; });
     child.on('error', (err) => {
       if (settled) return;
@@ -105,10 +137,16 @@ function runDecodeCheck(spawnFn, ffmpegPath, output, onChild, durationMs, timeou
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (buffer.trim()) handleProgressLine(buffer.trim());
       const err = stderr.trim();
       if (code !== 0) resolve(`decode check failed (exit ${code}): ${tail(err, 3)}`);
       else if (err) resolve(`decode check reported errors: ${tail(err, 3)}`);
-      else resolve(null);
+      else {
+        // Complete the percentage only when a real fraction exists; with an
+        // unknown duration there is no total, so "1" would be meaningless.
+        if (totalUs > 0 && lastFraction < 1) onProgress(1);
+        resolve(null);
+      }
     });
   });
 }

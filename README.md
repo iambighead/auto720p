@@ -36,8 +36,10 @@ for deployment. Zero runtime dependencies.
      — nothing is ever dropped. The video resolution strategy and the MP3
      audio strategy are identical in both containers.
    - Verify the output: full decode with no errors and the **same number of
-     subtitle streams** as the source. With `-r` / `--remove`, also require
-     the output to be **smaller than the original**.
+     subtitle streams** as the source. The decode check shows a live
+     percentage (`verifying name  42%`); when the duration is unknown it
+     falls back to a spinner. With `-r` / `--remove`, also require the
+     output to be **smaller than the original**.
    - The original is **kept by default**. With `-r` / `--remove`, it is
      deleted only after every check passes. Failed files always keep their
      original.

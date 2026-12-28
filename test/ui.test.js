@@ -120,6 +120,49 @@ test('progress omits the eta suffix when empty', () => {
   assert.ok(!out.includes('left'));
 });
 
+test('progressText draws a bare percentage in place on a TTY', () => {
+  const stream = fakeStream();
+  const ui = createUi({ stream, isTTY: true, colorEnabled: false });
+  ui.progressText('verifying a.mp4', 0.42);
+  ui.progressText('verifying a.mp4', 1);
+  const out = stream.written.join('');
+  assert.ok(out.includes('verifying a.mp4  42%'), `expected "verifying a.mp4  42%", got "${out}"`);
+  assert.ok(out.includes('verifying a.mp4 100%'));
+  assert.ok(!out.includes('█'), 'no bar characters');
+});
+
+test('progressText clamps out-of-range fractions', () => {
+  const stream = fakeStream();
+  const ui = createUi({ stream, isTTY: true, colorEnabled: false });
+  ui.progressText('a.mp4', -1);
+  ui.progressText('a.mp4', 2);
+  const out = stream.written.join('');
+  assert.ok(out.includes('a.mp4   0%'), `expected "a.mp4   0%", got "${out}"`);
+  assert.ok(out.includes('a.mp4 100%'));
+});
+
+test('progressText draws nothing when not a TTY', () => {
+  const stream = fakeStream();
+  stream.isTTY = false;
+  const ui = createUi({ stream, isTTY: false, colorEnabled: false });
+  ui.progressText('verifying a.mp4', 0.5);
+  assert.equal(stream.written.join(''), '');
+});
+
+test('progressText redraws trimmed at the new width when the terminal is resized', () => {
+  const stream = fakeStream();
+  stream.columns = 30;
+  const ui = createUi({ stream, isTTY: true, colorEnabled: false });
+  const lastDrawn = () => stripAnsi(stream.written.join('').split('\r\x1b[K').pop());
+
+  ui.progressText('verifying a-very-long-filename.mp4', 0.5);
+  assert.ok(lastDrawn().length <= 30, `drawn line exceeds 30 columns: "${lastDrawn()}"`);
+
+  stream.columns = 20;
+  stream.emit('resize');
+  assert.ok(lastDrawn().length <= 20, `redrawn line exceeds 20 columns: "${lastDrawn()}"`);
+});
+
 test('spinner advances frames with injected timer', () => {
   const stream = fakeStream();
   const timer = fakeTimer();

@@ -72,7 +72,16 @@ export function createUi({
 
   // Draw the current progress line: in-place on a TTY, milestone-only otherwise.
   function renderProgress() {
-    const { label, fraction, eta } = currentProgress;
+    const { label, fraction, eta, textMode } = currentProgress;
+    if (textMode) {
+      // Bare percentage, no bar: "label  42%". TTY only — piped output stays
+      // quiet, matching the spinner this replaces.
+      if (!isTTY) return;
+      const pct = `${Math.round(Math.min(1, Math.max(0, fraction)) * 100)}%`.padStart(4);
+      clearLine();
+      stream.write(`${fitLabel(label, 5)} ${pct}`);
+      return;
+    }
     if (fraction === null) {
       // Indeterminate: the source duration is unknown, so there is no fraction
       // to show. Cycle a frame on each update as an activity indicator instead.
@@ -210,6 +219,16 @@ export function createUi({
      */
     progressIndeterminate(label) {
       currentProgress = { label, fraction: null, eta: '' };
+      renderProgress();
+    },
+
+    /**
+     * In-place percentage line (TTY): "label  42%" — a bare percentage, no
+     * bar. Silent when piped, like the spinner it replaces. Used by the
+     * verification step, which has no ETA and needs no bar.
+     */
+    progressText(label, fraction) {
+      currentProgress = { label, fraction, eta: '', textMode: true };
       renderProgress();
     },
 

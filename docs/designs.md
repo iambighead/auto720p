@@ -315,8 +315,13 @@ free VRAM and the chosen lookahead per file.
 Three checks, all must pass:
 
 1. **Integrity / playability** — full decode with no errors:
-   `ffmpeg -v error -i <output> -f null -`
-   Any stderr output or non-zero exit means corrupted/unplayable.
+   `ffmpeg -v error -progress pipe:1 -nostats -i <output> -f null -`
+   Any stderr output or non-zero exit means corrupted/unplayable. The
+   `-progress` lines (`out_time_ms`, microseconds) on stdout drive an
+   `onProgress(fraction)` callback — `out_time_ms / (durationMs × 1000)`,
+   clamped and monotonic — so the caller can show a decode percentage. With
+   an unknown duration no fraction is possible and `onProgress` never fires
+   (the caller falls back to its indeterminate indicator).
 2. **Subtitle preservation** — the output must carry exactly as many subtitle
    streams as the source had (`expectedSubtitles`, from the probe analysis;
    counted with `ffprobe -show_entries stream=codec_type`). A mismatch — or an
@@ -326,7 +331,7 @@ Three checks, all must pass:
    when `requireSmaller` is true (i.e. under `--remove`, where it guards the
    deletion); the default keep mode skips it.
 
-- `verifyOutput(input, output, { ffmpegPath, ffprobePath, spawn, stat, expectedSubtitles })` →
+- `verifyOutput(input, output, { ffmpegPath, ffprobePath, spawn, stat, expectedSubtitles, onProgress, durationMs })` →
   `Promise<{ ok: boolean, reasons: string[] }>`.
 - `spawn` and `stat` are injectable for tests.
 
@@ -346,6 +351,9 @@ Three checks, all must pass:
     optional ETA suffix (TTY), or a milestone-only plain line when piped.
   - `progressIndeterminate(label)` — activity indicator (label + cycling frame)
     for when the source duration is unknown and no fraction can be computed.
+  - `progressText(label, fraction)` — in-place bare percentage (`label  42%`,
+    no bar); TTY only, silent when piped. Used by the verification step, which
+    has no ETA and needs no bar.
   - `status(label, state)` — per-file scan lines: red `failed` (✗), green
     `queued` (√), or uncolored `plain` (.) for files at/below the threshold.
   - `debug(text)` — a `d`-marked line printed only under `--debug` (switch
@@ -378,7 +386,10 @@ Pipeline per invocation:
    - convert with a progress bar (rate-adaptive ETA); on NVENC failure, retry
      once with `libx265`;
    - verify output (clean full decode; same subtitle-stream count as the
-     source; the size check applies only with `--remove`);
+     source; the size check applies only with `--remove`). The decode check
+     shows a bare percentage line (`verifying name  42%`) as it advances;
+     with an unknown duration (or no progress output) the spinner keeps
+     spinning as the fallback;
    - if verify ok → mark done; delete the original with `--remove`, otherwise
      keep it; otherwise keep the original and mark failed with reasons. With
      `--debug`, the failure reason is printed prefixed by the filename.

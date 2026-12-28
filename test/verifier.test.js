@@ -105,7 +105,74 @@ test('verifyOutput runs decode check with correct argv', async () => {
   });
   const { cmd, args } = spawn.calls[0];
   assert.equal(cmd, '/usr/bin/ffmpeg');
-  assert.deepEqual(args, ['-v', 'error', '-i', 'out.mp4', '-f', 'null', '-']);
+  assert.deepEqual(args, ['-v', 'error', '-progress', 'pipe:1', '-nostats', '-i', 'out.mp4', '-f', 'null', '-']);
+});
+
+test('verifyOutput reports decode progress fractions from out_time_ms', async () => {
+  const spawn = createFakeSpawn({
+    chunks: ['out_time_ms=500000\n', 'out_time_ms=1000000\n', 'progress=end\n'],
+    code: 0,
+    stderr: '',
+  });
+  const fractions = [];
+  await verifyOutput('in.mp4', 'out.mp4', {
+    spawn,
+    stat: statFactory(1000, 500),
+    durationMs: 2000, // 2s = 2,000,000 µs total
+    onProgress: (f) => fractions.push(f),
+  });
+  // 0.5s/2s = 0.25, 1s/2s = 0.5, then a clean exit completes the line to 1.
+  assert.deepEqual(fractions, [0.25, 0.5, 1]);
+});
+
+test('verifyOutput never reports progress when the duration is unknown', async () => {
+  const spawn = createFakeSpawn({
+    chunks: ['out_time_ms=500000\n', 'progress=end\n'],
+    code: 0,
+    stderr: '',
+  });
+  const fractions = [];
+  await verifyOutput('in.mp4', 'out.mp4', {
+    spawn,
+    stat: statFactory(1000, 500),
+    durationMs: 0,
+    onProgress: (f) => fractions.push(f),
+  });
+  assert.deepEqual(fractions, [], 'no fraction is possible without a duration');
+});
+
+test('verifyOutput clamps progress beyond the duration and ignores regressions', async () => {
+  const spawn = createFakeSpawn({
+    chunks: ['out_time_ms=3000000\n', 'out_time_ms=1000000\n'],
+    code: 0,
+    stderr: '',
+  });
+  const fractions = [];
+  await verifyOutput('in.mp4', 'out.mp4', {
+    spawn,
+    stat: statFactory(1000, 500),
+    durationMs: 2000,
+    onProgress: (f) => fractions.push(f),
+  });
+  // 3s/2s clamps to 1; the later 1s line is a regression and is ignored;
+  // the clean exit does not re-report 1.
+  assert.deepEqual(fractions, [1]);
+});
+
+test('verifyOutput does not complete the percentage when the decode fails', async () => {
+  const spawn = createFakeSpawn({
+    chunks: ['out_time_ms=500000\n'],
+    code: 1,
+    stderr: 'corrupt',
+  });
+  const fractions = [];
+  await verifyOutput('in.mp4', 'out.mp4', {
+    spawn,
+    stat: statFactory(1000, 500),
+    durationMs: 2000,
+    onProgress: (f) => fractions.push(f),
+  });
+  assert.deepEqual(fractions, [0.25], 'partial progress only, no completion');
 });
 
 test('verifyOutput reports the decode child via onChild', async () => {
