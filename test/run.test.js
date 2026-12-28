@@ -62,6 +62,7 @@ function createRunSpawn({
   decodeOk = true,
   convertOk = true,
   audioCodec = 'aac',
+  subtitleCodec = null,
   nvencConvertFails = false,
   size = '2147483648',
   duration = '10.0',
@@ -90,11 +91,15 @@ function createRunSpawn({
       if (joined.includes('-show_entries')) {
         const file = args[args.length - 1];
         const height = heights[path.basename(file)] ?? 1080;
+        const streams = [
+          { index: 0, codec_type: 'video', codec_name: 'h264', width: 1920, height, pix_fmt: 'yuv420p' },
+          { index: 1, codec_type: 'audio', codec_name: audioCodec, channels: 2, sample_rate: '48000' },
+        ];
+        if (subtitleCodec) {
+          streams.push({ index: 2, codec_type: 'subtitle', codec_name: subtitleCodec });
+        }
         const json = JSON.stringify({
-          streams: [
-            { index: 0, codec_type: 'video', codec_name: 'h264', width: 1920, height, pix_fmt: 'yuv420p' },
-            { index: 1, codec_type: 'audio', codec_name: audioCodec, channels: 2, sample_rate: '48000' },
-          ],
+          streams,
           format: { duration, size },
         });
         child.stdout.emit('data', Buffer.from(json));
@@ -152,6 +157,57 @@ test('run converts >720p, skips <=720p, deletes original after verify', async ()
   // conversion used the assumed NVENC encoder
   const convertCall = spawn.calls.find((c) => c.args.join(' ').includes('hevc_nvenc'));
   assert.ok(convertCall, 'expected an hevc_nvenc conversion call');
+});
+
+test('run preserves bitmap subtitles by muxing to MKV and deletes the original', async () => {
+  const ui = fakeUi();
+  const unlinked = [];
+  const spawn = createRunSpawn({ heights: { 'big.mkv': 1080 }, subtitleCodec: 'hdmv_pgs_subtitle' });
+
+  const result = await run(config, {
+    readdir: fakeReaddir(['/v/big.mkv']),
+    spawn,
+    // The .265.mkv output counts as "smaller" so the size check passes.
+    stat: async (p) => ({ size: p.endsWith('.265.mkv') ? 500 : 1000 }),
+    unlink: async (p) => { unlinked.push(p); },
+    ui,
+  });
+
+  assert.equal(result.converted, 1);
+  assert.deepEqual(unlinked, ['/v/big.mkv'], 'original deleted after verify');
+
+  const convertCall = spawn.calls.find((c) => c.args.join(' ').includes('hevc_nvenc'));
+  assert.ok(convertCall, 'expected an hevc_nvenc conversion call');
+  const joined = convertCall.args.join(' ');
+  assert.ok(joined.includes('-map 0:s?'), 'subtitle streams are mapped');
+  assert.ok(joined.includes('-c:s copy'), 'bitmap subs are copied verbatim into MKV');
+  assert.ok(!joined.includes('-sn'), 'subtitles must not be dropped');
+  assert.ok(joined.includes('-f matroska'), 'bitmap subs force the MKV muxer');
+  assert.ok(joined.includes('/v/big.mkv.265.mkv'), 'output path uses the .265.mkv suffix');
+});
+
+test('run keeps text subtitles in MP4 via mov_text', async () => {
+  const ui = fakeUi();
+  const unlinked = [];
+  const spawn = createRunSpawn({ heights: { 'big.mkv': 1080 }, subtitleCodec: 'subrip' });
+
+  const result = await run(config, {
+    readdir: fakeReaddir(['/v/big.mkv']),
+    spawn,
+    stat: statFactory(),
+    unlink: async (p) => { unlinked.push(p); },
+    ui,
+  });
+
+  assert.equal(result.converted, 1);
+  assert.deepEqual(unlinked, ['/v/big.mkv']);
+
+  const convertCall = spawn.calls.find((c) => c.args.join(' ').includes('hevc_nvenc'));
+  const joined = convertCall.args.join(' ');
+  assert.ok(joined.includes('-map 0:s?'), 'subtitle streams are mapped');
+  assert.ok(joined.includes('-c:s mov_text'), 'text subs convert to MP4-native mov_text');
+  assert.ok(joined.includes('-f mp4'), 'text-only subs stay in the MP4 muxer');
+  assert.ok(joined.includes('/v/big.mkv.265.mp4'), 'output path keeps the .265.mp4 suffix');
 });
 
 test('run scan shows the file size after the resolution', async () => {

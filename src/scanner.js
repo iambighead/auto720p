@@ -4,8 +4,9 @@ import path from 'node:path';
 /**
  * Recursively collect .mp4 and .mkv files under root.
  * - case-insensitive .mp4 / .mkv match
- * - skips files already ending in .265.mp4 (idempotent re-runs; the converted
- *   output is always .265.mp4 regardless of the source extension)
+ * - skips files already ending in .265.mp4 / .265.mkv (idempotent re-runs;
+ *   the converted output is always .265.mp4, or .265.mkv when the source's
+ *   bitmap subtitles force an MKV container, regardless of source extension)
  * - skips symlinks (files and directories) to avoid loops
  * - skips directories listed in `exclude` (and anything beneath them);
  *   exclude entries may be absolute or relative to the current folder
@@ -38,7 +39,9 @@ export async function scanMp4Files(root, { readdir = fs.readdir, exclude = [] } 
       } else if (entry.isFile()) {
         const lower = entry.name.toLowerCase();
         const isVideo = lower.endsWith('.mp4') || lower.endsWith('.mkv');
-        if (isVideo && !lower.endsWith('.265.mp4')) {
+        // Skip both converted-output shapes (.265.mp4, and .265.mkv for
+        // bitmap-subtitle sources) so re-runs stay idempotent.
+        if (isVideo && !lower.endsWith('.265.mp4') && !lower.endsWith('.265.mkv')) {
           results.push(full);
         }
       }

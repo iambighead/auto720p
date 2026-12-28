@@ -19,6 +19,18 @@ test('analyzeVideo detects mp3 audio', async () => {
   assert.equal(analysis.audio[0].codec, 'mp3');
 });
 
+test('analyzeVideo extracts subtitle streams', async () => {
+  const spawn = createFakeSpawn({ stdout: fakeProbeJson({ subtitles: 2 }) });
+  const analysis = await analyzeVideo('/v/movie.mp4', { spawn });
+  assert.deepEqual(analysis.subtitles, [{ codec: 'subrip' }, { codec: 'subrip' }]);
+});
+
+test('analyzeVideo returns an empty subtitles list when there are none', async () => {
+  const spawn = createFakeSpawn({ stdout: fakeProbeJson() });
+  const analysis = await analyzeVideo('/v/movie.mp4', { spawn });
+  assert.deepEqual(analysis.subtitles, []);
+});
+
 test('analyzeVideo rejects when ffprobe exits non-zero', async () => {
   const spawn = createFakeSpawn({ code: 1, stderr: 'no such file' });
   await assert.rejects(

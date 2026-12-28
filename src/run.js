@@ -185,7 +185,7 @@ export async function run(config, deps = {}) {
     await queue.process(async ({ file, analysis }) => {
       jobNum += 1;
       const name = path.basename(file);
-      const output = outputPathFor(file);
+      const output = outputPathFor(file, analysis);
       const progressLabel = `${jobNum} / ${totalJobs} - ${name}`;
 
       // Track the processing rate and show a time-left estimate once past 2%.

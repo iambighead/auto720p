@@ -4,7 +4,8 @@ import fs from 'node:fs';
  * Register cleanup for interruption signals (Ctrl+C / SIGTERM).
  *
  * When a signal arrives while a conversion is in flight, the half-written
- * output file is removed (so a broken `.265.mp4` is never left behind), a
+ * output file is removed (so a broken `.265.mp4` / `.265.mkv` is never left
+ * behind), a
  * notice is printed so the user knows, and the process exits with 130
  * (128 + SIGINT). `getPartialOutput` returns the output path currently being
  * written, or null when nothing is being written.

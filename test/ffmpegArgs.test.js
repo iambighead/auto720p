@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildFfmpegArgs } from '../src/ffmpegArgs.js';
+import { buildFfmpegArgs, needsMkvContainer } from '../src/ffmpegArgs.js';
 
 const analysisMp3 = {
   durationMs: 10000,
@@ -118,6 +118,61 @@ test('stream mapping, subtitle drop and faststart always present', () => {
   assert.ok(joined.includes('-sn'));
   assert.ok(joined.includes('-movflags +faststart'));
   assert.ok(joined.endsWith('-f mp4 out.mp4'));
+});
+
+const withSubtitles = (codecs) => ({
+  ...analysisAac,
+  subtitles: codecs.map((codec) => ({ codec })),
+});
+
+test('text subtitles are preserved as mov_text in the MP4 output', () => {
+  const args = buildFfmpegArgs({
+    analysis: withSubtitles(['subrip', 'ass']),
+    input: 'in.mkv',
+    output: 'in.mkv.265.mp4',
+    encoder: 'libx265',
+  });
+  const joined = args.join(' ');
+  assert.ok(joined.includes('-map 0:s?'), 'subtitle streams must be mapped');
+  assert.ok(joined.includes('-c:s mov_text'), 'text subs convert to MP4-native mov_text');
+  assert.ok(!joined.includes('-sn'), '-sn must not drop the mapped subtitles');
+  assert.ok(joined.includes('-movflags +faststart'));
+  assert.ok(joined.endsWith('-f mp4 in.mkv.265.mp4'));
+});
+
+test('bitmap subtitles force an MKV output with subtitle streams copied', () => {
+  const args = buildFfmpegArgs({
+    analysis: withSubtitles(['subrip', 'hdmv_pgs_subtitle']),
+    input: 'in.mkv',
+    output: 'in.mkv.265.mkv',
+    encoder: 'libx265',
+  });
+  const joined = args.join(' ');
+  assert.ok(joined.includes('-map 0:s?'), 'subtitle streams must be mapped');
+  assert.ok(joined.includes('-c:s copy'), 'MKV holds every subtitle codec: copy verbatim');
+  assert.ok(!joined.includes('-sn'));
+  assert.ok(!joined.includes('-movflags'), 'faststart is an MP4-only option');
+  assert.ok(joined.endsWith('-f matroska in.mkv.265.mkv'));
+});
+
+test('an unknown subtitle codec is treated as non-MP4 and forces MKV', () => {
+  const args = buildFfmpegArgs({
+    analysis: withSubtitles(['some_future_codec']),
+    input: 'in.mkv',
+    output: 'in.mkv.265.mkv',
+    encoder: 'libx265',
+  });
+  assert.ok(args.join(' ').endsWith('-f matroska in.mkv.265.mkv'));
+});
+
+test('needsMkvContainer reflects the subtitle codecs of the analysis', () => {
+  assert.equal(needsMkvContainer({ subtitles: [] }), false);
+  assert.equal(needsMkvContainer({}), false, 'missing subtitles field means no subs');
+  assert.equal(needsMkvContainer(withSubtitles(['subrip', 'ass', 'mov_text', 'webvtt', 'ssa', 'text'])), false);
+  assert.equal(needsMkvContainer(withSubtitles(['subrip', 'hdmv_pgs_subtitle'])), true);
+  assert.equal(needsMkvContainer(withSubtitles(['dvd_subtitle'])), true);
+  assert.equal(needsMkvContainer(withSubtitles(['dvb_subtitle'])), true);
+  assert.equal(needsMkvContainer(withSubtitles([undefined])), true, 'unknown codec defaults to MKV');
 });
 
 test('input position follows -i', () => {

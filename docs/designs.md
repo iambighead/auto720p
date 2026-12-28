@@ -237,10 +237,10 @@ The builder assembles argv from these attribute-driven rules:
 | NVENC options | Only when encoder is `hevc_nvenc`: `-pix_fmt nv12 -rc vbr -preset p7 -cq 23 -qmin 22 -qmax 30 -b:v <source\|0> -rc-lookahead <lookahead> -temporal-aq 1 -spatial-aq 1 -multipass fullres`. `<lookahead>` defaults to 48 but is walked down a ladder to fit free VRAM — see §6.5.4. |
 | libx265 options | Only when encoder is `libx265`: `-pix_fmt yuv420p -tag:v hvc1 -preset medium` plus `-b:v <source>` (ABR) when the source bitrate is known, else `-crf 23` (hvc1 tag for Apple/QuickTime playability). |
 | Audio | Analysis-driven: if the source audio codec is already MP3 → `-c:a copy`; otherwise transcode to MP3 192k (`-c:a libmp3lame -b:a 192k`) per the project requirement. |
-| Stream mapping | `-map 0:v:0 -map 0:a?` plus `-sn` (drop subtitles) and no data/attachment streams — reference 2 style, producing a clean playable file. |
-| Faststart | Always `-movflags +faststart` (reference 2). |
+| Stream mapping | `-map 0:v:0 -map 0:a?` always. Subtitles are preserved: when the source has subtitle streams, `-map 0:s?` plus `-c:s mov_text` (text subs → MP4-native) or `-c:s copy` (MKV output — see Output). With no subtitles, `-sn` keeps data/attachment streams out — reference 2 style, producing a clean playable file. |
+| Faststart | `-movflags +faststart` on MP4 output only (reference 2); meaningless for MKV. |
 | Progress | Always `-progress pipe:1 -nostats -y` appended by the converter (not part of the pure builder). |
-| Output | `-f mp4 <output>`. |
+| Output | `-f mp4 <output>`, or `-f matroska <output>` (suffix `.265.mkv` instead of `.265.mp4`) when the source has a bitmap (PGS/DVD/DVB) or unknown subtitle codec that MP4 cannot hold — MKV holds every subtitle codec, so streams are copied verbatim and ASS styling survives. Text-only subs (subrip/ssa/ass/mov_text/webvtt/text) convert to `mov_text` and stay in MP4. |
 
 > **Open question (flagged, not resolved):** the original requirement says
 > MP3 audio, while reference 2 uses AAC 192k. The design above follows the
@@ -457,17 +457,20 @@ PIE Node binaries.
 
 - Filenames with spaces, unicode, and `#` — paths are always passed as argv
   arrays to `spawn` (never through a shell), so no quoting issues.
-- Files already named `*.265.mp4` from a previous run — they end in `.mp4`
-  and would be re-scanned; the scanner skips files whose name already ends
-  with `.265.mp4` to make re-runs idempotent.
+- Files already named `*.265.mp4` / `*.265.mkv` from a previous run — they end
+  in a scanned extension and would be re-scanned; the scanner skips files
+  whose name already ends with `.265.mp4` or `.265.mkv` to make re-runs
+  idempotent.
 - Videos with no video stream or unreadable by ffprobe — recorded as failed,
   run continues.
 - Very long runs — spinner/progress update at a throttled rate (≤10/s) to
   avoid flooding the terminal.
 - Non-TTY output (piping to a file) — colors and spinner frames degrade to
   plain lines.
-- Videos with subtitle/data streams — dropped via `-sn` and selective
-  `-map` so the output stays a clean playable file.
+- Videos with subtitle streams — preserved: text subs convert to MP4-native
+  `mov_text`; bitmap subs (PGS/DVD/DVB) or unknown codecs force an MKV output
+  (`.265.mkv`) with every subtitle stream copied verbatim. Data/attachment
+  streams are still dropped by the selective `-map`.
 - NVENC unavailable or failing — the command always assumes a GPU; a
   one-time `libx265` retry per file covers missing/broken GPU (§6.5.3).
 - Source audio already MP3 — copied instead of re-encoded (no quality loss,

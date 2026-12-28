@@ -41,6 +41,13 @@ export async function analyzeVideo(file, {
     .filter((s) => s.codec_type === 'audio')
     .map((s) => ({ codec: s.codec_name }));
 
+  // Subtitle streams are preserved in the output (see ffmpegArgs.js): the
+  // codec decides whether they can stay in MP4 (text) or force an MKV
+  // container (bitmap, e.g. PGS).
+  const subtitles = streams
+    .filter((s) => s.codec_type === 'subtitle')
+    .map((s) => ({ codec: s.codec_name }));
+
   const durationSec = Number.parseFloat(data.format?.duration ?? '0');
 
   // Source video bitrate (bits/s): prefer the video stream, fall back to the
@@ -64,6 +71,7 @@ export async function analyzeVideo(file, {
       frameRate: parseRate(video.avg_frame_rate),
     },
     audio,
+    subtitles,
   };
 }
 

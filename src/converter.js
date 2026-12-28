@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { buildFfmpegArgs } from './ffmpegArgs.js';
+import { buildFfmpegArgs, needsMkvContainer } from './ffmpegArgs.js';
 import { tail } from './util.js';
 
 // Only the last few stderr lines are ever shown (the failure tail), so keep the
@@ -24,11 +24,13 @@ const MAX_TIMEOUT_MS = 2_147_483_647;
 const STALL_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
 
 /**
- * Output path for a converted file: original name + ".265.mp4".
+ * Output path for a converted file: original name + ".265.mp4", or
+ * ".265.mkv" when the analysis needs an MKV container (bitmap subtitles,
+ * which MP4 cannot hold — see needsMkvContainer).
  * e.g. movie.mp4 -> movie.mp4.265.mp4
  */
-export function outputPathFor(input) {
-  return `${input}.265.mp4`;
+export function outputPathFor(input, analysis) {
+  return `${input}.265.${needsMkvContainer(analysis) ? 'mkv' : 'mp4'}`;
 }
 
 /**

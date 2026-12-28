@@ -14,6 +14,7 @@ async function makeFixture() {
   await fs.writeFile(path.join(root, 'e.mkv'), 'x'); // mkv input
   await fs.writeFile(path.join(root, 'f.MKV'), 'x'); // mkv, case-insensitive
   await fs.writeFile(path.join(root, 'g.mkv.265.mp4'), 'x'); // converted mkv output
+  await fs.writeFile(path.join(root, 'i.mkv.265.mkv'), 'x'); // converted mkv-container output
   await fs.mkdir(path.join(root, 'sub'));
   await fs.writeFile(path.join(root, 'sub', 'e.mp4'), 'x');
   await fs.writeFile(path.join(root, 'sub', 'h.mkv'), 'x');
@@ -44,6 +45,7 @@ test('scanMp4Files skips .265.mp4, converted mkv output, non-video and symlinks'
   const names = files.map((f) => path.basename(f));
   assert.ok(!names.includes('d.265.mp4'), 'should skip already-converted mp4');
   assert.ok(!names.includes('g.mkv.265.mp4'), 'should skip already-converted mkv output');
+  assert.ok(!names.includes('i.mkv.265.mkv'), 'should skip already-converted mkv-container output');
   assert.ok(!names.includes('c.txt'), 'should skip non-video');
   assert.ok(!names.includes('link.mp4'), 'should skip symlink');
 });
