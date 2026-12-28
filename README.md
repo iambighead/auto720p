@@ -105,6 +105,8 @@ node src/index.js --folder /path/to/videos --ffmpeg /usr/bin/ffmpeg --ffprobe /u
 The easiest way to get started. Instead of remembering flags, run `auto720p -w`
 and answer a short step-by-step questionnaire. Each question tells you what the
 option does and shows a default in `[brackets]` — **press Enter to keep it**.
+Yes/No questions are answered with a **single keypress**: just press `y` or `n`
+(no Enter needed).
 
 It asks, in order:
 

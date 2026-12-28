@@ -444,6 +444,12 @@ guided workflow, deliberately **not** the cursor-driven selection screen of
   default in `[brackets]`; pressing Enter accepts the default. Invalid answers
   (a bad size, or anything other than y/n) re-ask the same question with an
   error instead of silently accepting.
+- **Yes/no questions take a single keypress** on a terminal: `y`/`n` answer
+  immediately (no Enter), Enter keeps the default. This uses raw-mode keypress
+  events (`readline.emitKeypressEvents` + `setRawMode`), enabled only for the
+  duration of the question so text questions keep normal line editing. On a
+  non-TTY (piped input / tests) yes/no questions fall back to typing y/n +
+  Enter.
 - **Skipping provided options:** a question is skipped when its option is
   already set — detected from the config value itself (a boolean flag is
   "provided" when `true`; folder when non-empty; size when non-null). So

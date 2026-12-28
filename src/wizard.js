@@ -1,5 +1,5 @@
 import readline from 'node:readline';
-import { parseSize, formatBytes } from './format.js';
+import { parseSize } from './format.js';
 
 /**
  * Step-by-step configuration wizard (`-w` / `--wizard`).
@@ -7,8 +7,13 @@ import { parseSize, formatBytes } from './format.js';
  * Asks about each option that was NOT already supplied on the command line or
  * via an environment variable, one question at a time — a guided workflow, not
  * the cursor-driven selection screen of `--interactive`. Every question shows a
- * short explanation of what the option does and a default; pressing Enter
- * accepts the default. Options already provided are skipped entirely.
+ * short explanation of what the option does and a default in [brackets].
+ * Options already provided are skipped entirely.
+ *
+ * Text questions (folder, size) are answered by typing and pressing Enter.
+ * Yes/no questions can be answered with a single keypress — `y` or `n` — on a
+ * terminal (no Enter needed); Enter still accepts the default. On a non-TTY
+ * (piped input / tests) yes/no questions fall back to typing y/n + Enter.
  *
  * Questions run in a deliberate order: what to scan (folder), which files to
  * consider (size), how to transcode (fullhd, mirror), what to do with the
@@ -24,6 +29,11 @@ export async function runWizard(config, {
   cwd = process.cwd(),
 } = {}) {
   const rl = readline.createInterface({ input, output });
+  const isTTY = Boolean(input.isTTY) && typeof input.setRawMode === 'function';
+  // Keypress events let yes/no questions react to a single y/n press. They are
+  // only meaningful on a TTY; on a pipe the line handler below is used instead.
+  if (isTTY) readline.emitKeypressEvents(input, rl);
+
   // Lines are buffered as they arrive and consumed one per question, so a
   // batched/piped input (all lines in one chunk) is never dropped. If stdin
   // closes first, the remaining questions fall back to their defaults.
@@ -49,17 +59,40 @@ export async function runWizard(config, {
     }
   });
 
-  const ask = (prompt) => {
+  // Line-based answer (text questions, and yes/no on a non-TTY).
+  const askLine = (prompt) => {
     output.write(prompt);
     if (lineQueue.length > 0) return Promise.resolve(lineQueue.shift());
     if (closed) return Promise.resolve('');
     return new Promise((resolve) => { waitingResolve = resolve; });
   };
 
+  // Single-keypress answer for yes/no questions on a TTY: y/n answer
+  // immediately, Enter accepts the default (empty string). Raw mode is on only
+  // for the duration of the question, then restored, so text questions keep
+  // normal line editing.
+  const askKey = (prompt) => new Promise((resolve) => {
+    output.write(prompt);
+    input.setRawMode(true);
+    const onKey = (str, key) => {
+      const name = key && key.name;
+      let answer = null;
+      if (name === 'return' || name === 'enter') answer = '';
+      else if (str === 'y' || str === 'Y') answer = 'y';
+      else if (str === 'n' || str === 'N') answer = 'n';
+      if (answer === null) return; // ignore any other key
+      input.setRawMode(false);
+      input.removeListener('keypress', onKey);
+      resolve(answer);
+    };
+    input.on('keypress', onKey);
+  });
+
   // Each question: key into config, the prompt, a one-line explanation, the
-  // default shown in brackets, whether it is already provided (skip), and a
-  // parser turning the typed answer into a config value. `parse` may return
-  // { retry: message } to re-ask with an error instead of accepting.
+  // default shown in brackets, whether it is already provided (skip), whether
+  // it is a yes/no question (single-keypress on a TTY), and a parser turning
+  // the answer into a config value. `parse` may return { retry: message } to
+  // re-ask with an error instead of accepting.
   const questions = [
     {
       key: 'folder',
@@ -88,6 +121,7 @@ export async function runWizard(config, {
       prompt: 'Full HD mode?',
       explain: 'Only queue videos taller than 1080p and transcode them to 1080p instead of 720p.',
       defaultLabel: () => 'no',
+      yesNo: true,
       provided: () => config.fullHd === true,
       parse: (answer) => yesNo(answer, false),
     },
@@ -96,6 +130,7 @@ export async function runWizard(config, {
       prompt: 'Mirror mode?',
       explain: 'Re-encode at the original resolution (no downscaling, no frame-rate cap), H.265 + MP3 only.',
       defaultLabel: () => 'no',
+      yesNo: true,
       provided: () => config.mirror === true,
       parse: (answer) => yesNo(answer, false),
     },
@@ -104,6 +139,7 @@ export async function runWizard(config, {
       prompt: 'Choose videos interactively?',
       explain: 'After scanning, pick which queued videos to process before any encoding starts.',
       defaultLabel: () => 'no',
+      yesNo: true,
       provided: () => config.interactive === true,
       parse: (answer) => yesNo(answer, false),
     },
@@ -112,6 +148,7 @@ export async function runWizard(config, {
       prompt: 'Remove original files?',
       explain: 'Delete each original after its conversion passes every check. By default originals are kept.',
       defaultLabel: () => 'no',
+      yesNo: true,
       provided: () => config.remove === true,
       parse: (answer) => yesNo(answer, false),
     },
@@ -120,18 +157,23 @@ export async function runWizard(config, {
       prompt: 'Debug output?',
       explain: 'Print the full ffmpeg command per attempt, plus active-switch notices and failure reasons.',
       defaultLabel: () => 'no',
+      yesNo: true,
       provided: () => config.debug === true,
       parse: (answer) => yesNo(answer, false),
     },
   ];
 
-  output.write('\nauto720p setup wizard — press Enter to accept the default in [brackets].\n\n');
+  output.write('\nauto720p setup wizard — press Enter to accept the default in [brackets].\n');
+  output.write('Yes/No questions: press y or n (Enter keeps the default).\n\n');
 
   for (const q of questions) {
     if (q.provided()) continue; // already supplied on the command line / env
     const def = q.defaultLabel();
+    const prompt = `${q.prompt} [${def}]\n  ${q.explain}\n  > `;
     for (;;) {
-      const answer = await ask(`${q.prompt} [${def}]\n  ${q.explain}\n  > `);
+      // Yes/no questions take a single keypress on a TTY; everything else (and
+      // yes/no on a non-TTY) is line-based.
+      const answer = q.yesNo && isTTY ? await askKey(prompt) : await askLine(prompt);
       const result = q.parse(answer);
       if (result && typeof result === 'object' && 'retry' in result) {
         output.write(`${result.retry}\n`);

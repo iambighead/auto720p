@@ -1,11 +1,31 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Readable } from 'node:stream';
+import { Readable, Writable } from 'node:stream';
 import { runWizard } from '../src/wizard.js';
 
 // One "line" of input per question; an empty token means Enter (accept default).
 function fakeInput(tokens) {
   return Readable.from([`${tokens.join('\n')}\n`]);
+}
+
+// A fake TTY stdin: a Readable that supports setRawMode so the wizard's
+// single-keypress yes/no path (raw mode + keypress events) is exercised.
+function fakeTtyInput() {
+  const input = new Readable({ read() {} });
+  input.isTTY = true;
+  input.isRaw = false;
+  input.setRawMode = function (mode) { this.isRaw = mode; return this; };
+  return input;
+}
+
+function fakeTtyOutput() {
+  const writes = [];
+  const output = new Writable({
+    write(chunk, _enc, cb) { writes.push(String(chunk)); cb(); },
+  });
+  output.isTTY = true;
+  output.columns = 80;
+  return { output, writes };
 }
 
 function fakeOutput() {
@@ -150,4 +170,58 @@ test('wizard shows an explanation and default for each question', async () => {
   assert.ok(all.includes('Mirror mode?'), 'mirror question shown');
   assert.ok(all.includes('Remove original files?'), 'remove question shown');
   assert.ok(all.includes('Debug output?'), 'debug question shown');
+});
+
+test('wizard yes/no questions answer with a single keypress on a TTY (no Enter)', async () => {
+  // folder and size are already provided, so every remaining question is a
+  // yes/no answered by a bare keypress.
+  const config = baseConfig({ folder: '/given', minSize: 1024 });
+  const input = fakeTtyInput();
+  const { output } = fakeTtyOutput();
+
+  // One keypress per yes/no prompt, in order: fullhd, mirror, interactive,
+  // remove, debug. Each is pushed when its prompt is drawn; the keypress is
+  // decoded asynchronously, so it lands after askKey has attached its listener.
+  const answers = ['y', 'n', 'y', 'n', 'n'];
+  let idx = 0;
+  const origWrite = output.write.bind(output);
+  output.write = (chunk) => {
+    const result = origWrite(chunk);
+    if (String(chunk).endsWith('> ') && idx < answers.length) {
+      const key = answers[idx++];
+      process.nextTick(() => input.push(key));
+    }
+    return result;
+  };
+
+  await runWizard(config, { input, output, cwd: CWD });
+
+  assert.equal(config.fullHd, true, 'y keypress answered yes');
+  assert.equal(config.mirror, false, 'n keypress answered no');
+  assert.equal(config.interactive, true);
+  assert.equal(config.remove, false);
+  assert.equal(config.debug, false);
+  assert.equal(input.isRaw, false, 'raw mode is restored after the wizard');
+});
+
+test('wizard yes/no Enter keypress on a TTY accepts the default', async () => {
+  const config = baseConfig({ folder: '/given', minSize: 1024 });
+  const input = fakeTtyInput();
+  const { output } = fakeTtyOutput();
+
+  // Answer every yes/no question with Enter (return keypress) -> all defaults.
+  const origWrite = output.write.bind(output);
+  output.write = (chunk) => {
+    const result = origWrite(chunk);
+    if (String(chunk).endsWith('> ')) process.nextTick(() => input.push('\r'));
+    return result;
+  };
+
+  await runWizard(config, { input, output, cwd: CWD });
+
+  assert.equal(config.fullHd, false, 'Enter accepts the default (no)');
+  assert.equal(config.mirror, false);
+  assert.equal(config.interactive, false);
+  assert.equal(config.remove, false);
+  assert.equal(config.debug, false);
 });
