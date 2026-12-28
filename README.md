@@ -77,7 +77,9 @@ skipped in the default mode.
 > it is only deleted after the converted file has passed every check (clean
 > full decode, same subtitle count, and smaller than the original). If
 > anything fails, the original is left untouched and the partial output is
-> kept for inspection.
+> kept for inspection. A file is also **skipped with an error** when its
+> output path already exists as a symlink (e.g. planted by another user on a
+> shared folder), so ffmpeg never writes through a planted link.
 
 ## Requirements
 

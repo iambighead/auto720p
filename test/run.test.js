@@ -458,6 +458,61 @@ test('run keeps original when verification fails', async () => {
   assert.match(result.failures[0].error, /verification failed/);
 });
 
+test('run refuses to convert when the output path is a symlink', async () => {
+  const ui = fakeUi();
+  const unlinked = [];
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 } });
+
+  const result = await run(config, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    // The output path already exists and is a symlink planted by another party:
+    // ffmpeg (-y) would write through it, so the job must be refused.
+    lstat: async () => ({ isSymbolicLink: () => true }),
+    unlink: async (p) => { unlinked.push(p); },
+    ui,
+  });
+
+  assert.equal(result.converted, 0);
+  assert.equal(result.failed, 1);
+  assert.deepEqual(unlinked, [], 'the original is never deleted');
+  assert.match(result.failures[0].error, /symlink/);
+  // A failed result line is still printed for the job.
+  const results = ui.events.filter((e) => e[0] === 'result');
+  assert.equal(results.length, 1);
+  assert.equal(results[0][3], false, 'result line is marked failed');
+  assert.equal(results[0][4], 'big.mp4');
+  // ffmpeg was never invoked on the output: no conversion, no verification.
+  const convertCalls = spawn.calls.filter((c) => {
+    const j = c.args.join(' ');
+    return !j.includes('-show_entries') && !j.includes('-f null') && !j.includes('--query-gpu');
+  });
+  assert.equal(convertCalls.length, 0, 'ffmpeg conversion was never invoked');
+});
+
+test('run converts when the output path exists but is not a symlink', async () => {
+  const ui = fakeUi();
+  const unlinked = [];
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 } });
+
+  const result = await run(config, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    // A regular file already sits at the output path (e.g. a previous run):
+    // it is overwritten (-y), not refused.
+    lstat: async () => ({ isSymbolicLink: () => false }),
+    unlink: async (p) => { unlinked.push(p); },
+    ui,
+  });
+
+  assert.equal(result.converted, 1);
+  assert.equal(result.failed, 0);
+  const convertCalls = spawn.calls.filter((c) => c.args.join(' ').includes('hevc_nvenc'));
+  assert.equal(convertCalls.length, 1, 'the conversion ran');
+});
+
 test('run keeps the original by default even when the output is smaller', async () => {
   const ui = fakeUi();
   const unlinked = [];

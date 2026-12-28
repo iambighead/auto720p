@@ -332,7 +332,13 @@ free VRAM and the chosen lookahead per file.
   `movie.mp4.265.mp4`), or `.265.mkv` when the output must use an MKV
   container (MKV source, or bitmap subtitles MP4 cannot hold — §6.5.2),
   computed by `outputPathFor(input, analysis)` (pure, tested).
-- If the output file already exists, it is overwritten (`-y`).
+- If the output file already exists, it is overwritten (`-y`) — unless it is a
+  symlink. Before converting, `run.js` `lstat`s the output path and refuses the
+  job (`failed`, original kept) when the path is a link, so ffmpeg can never be
+  made to write through a symlink planted at the predictable `<input>.265.*`
+  name to overwrite a file outside the scanned folder. `lstat` (not `stat`) is
+  used so a planted link is seen as a link; a missing output (`ENOENT`) is the
+  normal case and proceeds.
 
 ### 6.7 `verifier.js`
 

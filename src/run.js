@@ -34,6 +34,7 @@ export async function run(config, deps = {}) {
     readdir,
     spawn,
     stat = fs.stat,
+    lstat = fs.lstat,
     unlink = fs.unlink,
     ui,
   } = deps;
@@ -234,6 +235,20 @@ export async function run(config, deps = {}) {
         ui.debug(`${name}: rc-lookahead ${lookahead}`);
       }
       try {
+        // Refuse to write through a symlink planted at the output path: ffmpeg
+        // runs with -y and would follow the link, overwriting its target —
+        // possibly a file outside the scanned folder. lstat (not stat) so a
+        // planted link is seen as a link; ENOENT means no output exists yet,
+        // which is the normal case and is fine.
+        let outStats = null;
+        try {
+          outStats = await lstat(output);
+        } catch (err) {
+          if (err.code !== 'ENOENT') throw err;
+        }
+        if (outStats?.isSymbolicLink()) {
+          throw new Error(`refusing to convert: output path is a symlink (${output})`);
+        }
         // Convert with a progress bar (no spinner, to avoid line contention).
         // If the hardware encoder fails, retry once with the software encoder.
         // onStarted draws the job line (filename + activity frame) the moment the
