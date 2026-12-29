@@ -474,6 +474,12 @@ guided workflow, deliberately **not** the cursor-driven selection screen of
   already set — detected from the config value itself (a boolean flag is
   "provided" when `true`; folder when non-empty; size when non-null). So
   `auto720p -w --folder /v -d` only asks about the options still missing.
+- **Listing provided options:** before the questions, the options already set
+  are listed as `i` info lines (cyan `i` on a TTY, matching `ui.info`; values
+  sanitized) so the user sees what will be skipped. This is shown **always**,
+  not just with `--debug`, with a blank line before and after the list. Each
+  line is `Label: value` (booleans as yes/no, the size as human-readable
+  bytes); the labels are distinct from the question prompts.
 - **Input handling:** lines are buffered as they arrive and consumed one per
   question, so batched/piped stdin is never dropped; if stdin closes early the
   remaining questions fall back to their defaults (no hang).

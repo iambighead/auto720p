@@ -110,7 +110,8 @@ The easiest way to get started. Instead of remembering flags, run `auto720p -w`
 and answer a short step-by-step questionnaire. Each question tells you what the
 option does and shows a default in `[brackets]` — **press Enter to keep it**.
 Yes/No questions are answered with a **single keypress**: just press `y` or `n`
-(no Enter needed).
+(no Enter needed). Options you already supplied on the command line are listed
+up front as info lines and skipped.
 
 It asks, in order:
 

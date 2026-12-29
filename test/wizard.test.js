@@ -117,6 +117,42 @@ test('wizard skips questions for options already provided', async () => {
   assert.ok(!output.writes.join('').includes('Folder to scan'), 'folder question skipped');
 });
 
+test('wizard lists already-provided options as info lines before the questions', async () => {
+  // folder and debug are provided; debug stays OFF, yet the list must still
+  // show (it is not gated on --debug). Remaining questions: size, fullhd,
+  // mirror, interactive, remove (5 answers).
+  const config = baseConfig({ folder: '/given', debug: true });
+  const output = fakeOutput();
+  await runWizard(config, {
+    input: fakeInput(['', '', '', '', '']),
+    output,
+    cwd: CWD,
+  });
+
+  const all = output.writes.join('');
+  // Provided options are listed as info lines (plain "i" on a non-TTY).
+  assert.ok(all.includes('i Folder: /given'), 'folder listed as info line');
+  assert.ok(all.includes('i Debug: yes'), 'debug listed as info line');
+  // The list precedes the first question asked.
+  assert.ok(all.indexOf('i Folder: /given') < all.indexOf('Minimum file size'), 'list precedes questions');
+  // A blank line separates the help line from the list, and the list from the
+  // questions (newlines embedded in chunks, never standalone).
+  assert.ok(all.includes('Enter keeps the default.\n\ni Folder:'), 'blank line before the list');
+  assert.ok(all.includes('i Debug: yes\n\n'), 'blank line after the list');
+});
+
+test('wizard omits the provided-options list when nothing is provided', async () => {
+  const config = baseConfig();
+  const output = fakeOutput();
+  await runWizard(config, { input: fakeInput(['', '', '', '', '', '', '']), output, cwd: CWD });
+
+  const all = output.writes.join('');
+  // No info lines, and the help line is followed straight by the first question
+  // (folder, since nothing is provided) with a single blank line between them.
+  assert.ok(!all.includes('\ni '), 'no info lines');
+  assert.ok(all.includes('Enter keeps the default.\n\nFolder to scan'), 'help line then blank then first question');
+});
+
 test('wizard re-asks on an invalid size', async () => {
   const config = baseConfig();
   const output = fakeOutput();
@@ -163,7 +199,7 @@ test('wizard shows an explanation and default for each question', async () => {
 
   const all = output.writes.join('');
   assert.ok(all.startsWith(`auto720p v${VERSION}\n`), 'version is the first line');
-  assert.ok(all.includes('Wizard mode - press Enter to accept default'), 'intro shown');
+  assert.ok(all.includes('Wizard mode - Yes/No questions: press y or n. Enter keeps the default.'), 'intro shown');
   assert.ok(all.includes('Folder to scan'), 'folder question shown');
   assert.ok(all.includes(`[${CWD}]`), 'folder default shown');
   assert.ok(all.includes('Root folder to scan recursively'), 'folder explanation shown');

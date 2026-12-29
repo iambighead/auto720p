@@ -1,5 +1,6 @@
 import readline from 'node:readline';
-import { parseSize } from './format.js';
+import { parseSize, formatBytes } from './format.js';
+import { sanitize } from './util.js';
 import { VERSION } from './version.js';
 
 /**
@@ -100,6 +101,7 @@ export async function runWizard(config, {
   const questions = [
     {
       key: 'folder',
+      label: 'Folder',
       prompt: 'Folder to scan',
       explain: 'Root folder to scan recursively for .mp4/.mkv videos.',
       defaultLabel: () => cwd,
@@ -108,6 +110,7 @@ export async function runWizard(config, {
     },
     {
       key: 'minSize',
+      label: 'Min size',
       prompt: 'Minimum file size',
       explain: 'Skip videos smaller than this (e.g. 2G, 500M). Empty processes all.',
       defaultLabel: () => 'all',
@@ -122,6 +125,7 @@ export async function runWizard(config, {
     },
     {
       key: 'fullHd',
+      label: 'Full HD',
       prompt: 'Full HD mode?',
       explain: 'Only queue videos taller than 1080p and transcode them to 1080p instead of 720p.',
       defaultLabel: () => 'no',
@@ -131,6 +135,7 @@ export async function runWizard(config, {
     },
     {
       key: 'mirror',
+      label: 'Mirror',
       prompt: 'Mirror mode?',
       explain: 'Re-encode at the original resolution (no downscaling, no frame-rate cap), H.265 + MP3 only.',
       defaultLabel: () => 'no',
@@ -140,6 +145,7 @@ export async function runWizard(config, {
     },
     {
       key: 'interactive',
+      label: 'Interactive',
       prompt: 'Choose videos interactively?',
       explain: 'After scanning, pick which queued videos to process before any encoding starts.',
       defaultLabel: () => 'no',
@@ -149,6 +155,7 @@ export async function runWizard(config, {
     },
     {
       key: 'remove',
+      label: 'Remove originals',
       prompt: 'Remove original files?',
       explain: 'Delete each original after its conversion passes every check. By default originals are kept.',
       defaultLabel: () => 'no',
@@ -158,6 +165,7 @@ export async function runWizard(config, {
     },
     {
       key: 'debug',
+      label: 'Debug',
       prompt: 'Debug output?',
       explain: 'Print the full ffmpeg command per attempt, plus active-switch notices and failure reasons.',
       defaultLabel: () => 'no',
@@ -167,9 +175,25 @@ export async function runWizard(config, {
     },
   ];
 
-  output.write(`auto720p v${VERSION}\n`);
-  output.write('Wizard mode - press Enter to accept default\n');
-  output.write('Yes/No questions: press y or n (Enter keeps the default).\n\n');
+  // App name, then a blank line. Every newline is embedded in its chunk (never
+  // a standalone write): the TTY keypress test counts standalone '\n' writes,
+  // which must come only from askKey's post-keypress newline.
+  output.write(`auto720p v${VERSION}\n\n`);
+  // Single merged help line, then a blank line separating it from the list.
+  output.write('Wizard mode - Yes/No questions: press y or n. Enter keeps the default.\n\n');
+
+  // Options already supplied on the command line / env are listed as info
+  // lines — always shown (not just with --debug) — so the user sees what the
+  // wizard will skip. The blank line above separates the list from the help
+  // line; the list and its trailing blank line go in one chunk (no standalone
+  // '\n'). The `i` marker is cyan on a TTY, matching ui.info.
+  const provided = questions.filter((q) => q.provided());
+  if (provided.length > 0) {
+    const colorOn = Boolean(output.isTTY) && !process.env.NO_COLOR;
+    const marker = colorOn ? '\x1b[36mi\x1b[0m' : 'i';
+    const lines = provided.map((q) => `${marker} ${sanitize(providedText(q, config))}`);
+    output.write(`${lines.join('\n')}\n\n`);
+  }
 
   for (const q of questions) {
     if (q.provided()) continue; // already supplied on the command line / env
@@ -200,4 +224,16 @@ function yesNo(answer, fallback) {
   if (/^(y|yes)$/i.test(trimmed)) return true;
   if (/^(n|no)$/i.test(trimmed)) return false;
   return { retry: '  please answer y or n (or leave empty for the default).' };
+}
+
+/**
+ * "Label: value" for an already-provided option, shown in the wizard's
+ * provided-params list. Booleans render as yes/no and the size as human-
+ * readable bytes; the label is distinct from the question-form `prompt`.
+ */
+function providedText(q, config) {
+  const value = config[q.key];
+  if (typeof value === 'boolean') return `${q.label}: ${value ? 'yes' : 'no'}`;
+  if (q.key === 'minSize') return `${q.label}: ${formatBytes(value)}`;
+  return `${q.label}: ${value}`;
 }
