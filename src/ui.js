@@ -120,6 +120,11 @@ export function createUi({
       writeLine(`${c('cyan', 'd')} ${sanitize(text)}`);
     },
 
+    /** A blank line (no marker), used to separate output blocks. */
+    blank() {
+      writeLine('');
+    },
+
     /** Standalone title line (no "i" prefix), e.g. the program name.
      *  Followed by a blank line so the header is visually separated. */
     title(text) {

@@ -53,6 +53,14 @@ test('title is followed by a blank line', () => {
   assert.equal(stream.written.join(''), 'auto720p v0.0.1\n\n');
 });
 
+test('blank writes a single empty line', () => {
+  const stream = fakeStream();
+  stream.isTTY = false;
+  const ui = createUi({ stream, isTTY: false, colorEnabled: false });
+  ui.blank();
+  assert.equal(stream.written.join(''), '\n');
+});
+
 test('progress renders the bar at 0, 0.5, 1', () => {
   const stream = fakeStream(); // TTY: every fraction draws in place
   const ui = createUi({ stream, isTTY: true, colorEnabled: false });

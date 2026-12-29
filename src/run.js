@@ -92,26 +92,37 @@ export async function run(config, deps = {}) {
     // not print it (so it is not repeated when running after the wizard).
     // With --debug, announce every active switch up front, before scanning.
     // (The --debug notice itself is omitted: it would only print when debug is
-    // already on, telling you debug is on.)
-    if (config.debug) {
+    // already on, telling you debug is on.) In wizard mode the wizard already
+    // lists the provided options as "i" lines up front, so the switch list is
+    // skipped to avoid listing the parameters twice.
+    if (config.debug && !config.wizard) {
+      let listed = false;
       if (config.fullHd) {
         ui.debug(`selecting > ${heightThreshold}p video and transcode to ${heightThreshold}p (--fullhd)`);
+        listed = true;
       }
       if (config.mirror) {
         ui.debug(`mirror mode: re-encoding at the original resolution (H.265 + MP3 only, no downscaling), selecting videos at or above ${heightThreshold}p (--mirror)`);
+        listed = true;
       }
       if (config.exRegex?.length) {
         ui.debug(`excluding names matching: ${config.exRegex.join(', ')} (--exregex)`);
+        listed = true;
       }
       if (config.remove) {
         ui.debug('original files will be removed after conversion (--remove)');
+        listed = true;
       }
       if (config.minSize) {
         ui.debug(`files below ${formatBytes(config.minSize)} are ignored (--size)`);
+        listed = true;
       }
       if (config.interactive) {
         ui.debug('interactive mode: choose which videos to process after scanning (--interactive)');
+        listed = true;
       }
+      // A blank line after the list so it is not cramped against the scan line.
+      if (listed) ui.blank();
     }
     // Spin while scanning, then settle the line into a normal "i" info line.
     const scanText = `scanning ${folder} for video files...`;

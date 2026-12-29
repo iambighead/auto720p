@@ -398,6 +398,7 @@ Three checks, all must pass:
     `queued` (√), or uncolored `plain` (.) for files at/below the threshold.
   - `debug(text)` — a `d`-marked line printed only under `--debug` (switch
     notices, ffmpeg commands, failure reasons, VRAM/lookahead).
+  - `blank()` — an empty line (no marker) used to separate output blocks.
 - User-controlled text (filenames, and error messages that embed them) is run
   through `sanitize()` (`src/util.js`) before it is embedded in output: ANSI
   escape sequences and C0/C1 control characters are stripped, so a crafted
@@ -414,8 +415,10 @@ Pipeline per invocation:
 1. Parse/validate CLI config (done in `index.js`, passed in).
 2. With `--debug`, announce each active switch (`--fullhd`, `--mirror`,
    `--exregex`, `--remove`, `--size`, `--interactive`) as a `d` debug line
-   before scanning. (The `--debug` notice itself is omitted — it would only
-   print when debug is already on.)
+   before scanning, followed by a blank line. (The `--debug` notice itself is
+   omitted — it would only print when debug is already on.) In wizard mode the
+   wizard already lists the provided options as `i` lines up front, so this
+   switch list is skipped to avoid listing the parameters twice.
 3. Scan folder → list of MP4/MKV paths, applying `--exclude` (directories) and
    `--exregex` (name glob patterns; a matching folder is pruned with everything
    beneath it). The `scanning <folder> ...` line shows a spinner while scanning,

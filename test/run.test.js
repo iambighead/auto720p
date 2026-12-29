@@ -13,6 +13,7 @@ function fakeUi() {
     title: (t) => events.push(['title', t]),
     info: (t) => events.push(['info', t]),
     debug: (t) => events.push(['debug', t]),
+    blank: () => events.push(['blank']),
     result: (num, total, ok, label, detail) => events.push(['result', num, total, ok, label, detail]),
     startSpinner: (t) => events.push(['spin-start', t]),
     stopSpinner: () => events.push(['spin-stop']),
@@ -1025,6 +1026,35 @@ test('run lists every active switch notice before scanning starts', async () => 
     assert.ok(idx >= 0, `expected a debug notice containing "${needle}"`);
     assert.ok(idx < scanIdx, `the "${needle}" notice must come before scanning`);
   }
+  // A blank line separates the switch list from the scan line: it comes after
+  // every notice and before scanning.
+  const blankIdx = ui.events.findIndex((e) => e[0] === 'blank');
+  assert.ok(blankIdx >= 0, 'expected a blank line after the switch list');
+  assert.ok(blankIdx < scanIdx, 'the blank line must come before scanning');
+  const lastNoticeIdx = Math.max(...notices.map((n) => ui.events.findIndex((e) => e[0] === 'debug' && e[1].includes(n))));
+  assert.ok(blankIdx > lastNoticeIdx, 'the blank line must come after the switch notices');
+});
+
+test('run suppresses the switch list in wizard mode (the wizard lists them as i lines)', async () => {
+  const ui = fakeUi();
+  await run({ ...config, wizard: true, fullHd: true, remove: true, debug: true, minSize: 500 }, {
+    readdir: fakeReaddir(['/v/uhd.mp4']),
+    spawn: createRunSpawn({ heights: { 'uhd.mp4': 2160 } }),
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+    selectFromQueue: async (jobs) => jobs,
+  });
+  // The wizard already lists the provided options as "i" lines up front, so
+  // run() must not repeat them as "d" switch notices (and no trailing blank).
+  const needles = ['selecting >', 'original files will be removed', 'are ignored'];
+  for (const needle of needles) {
+    assert.ok(
+      !ui.events.some((e) => e[0] === 'debug' && e[1].includes(needle)),
+      `no "${needle}" switch notice in wizard mode`,
+    );
+  }
+  assert.ok(!ui.events.some((e) => e[0] === 'blank'), 'no blank line after a suppressed switch list');
 });
 
 test('run prints no switch notices without --debug', async () => {
