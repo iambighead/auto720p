@@ -1046,7 +1046,7 @@ test('run suppresses the switch list in wizard mode (the wizard lists them as i 
     selectFromQueue: async (jobs) => jobs,
   });
   // The wizard already lists the provided options as "i" lines up front, so
-  // run() must not repeat them as "d" switch notices (and no trailing blank).
+  // run() must not repeat them as "d" switch notices.
   const needles = ['selecting >', 'original files will be removed', 'are ignored'];
   for (const needle of needles) {
     assert.ok(
@@ -1054,7 +1054,12 @@ test('run suppresses the switch list in wizard mode (the wizard lists them as i 
       `no "${needle}" switch notice in wizard mode`,
     );
   }
-  assert.ok(!ui.events.some((e) => e[0] === 'blank'), 'no blank line after a suppressed switch list');
+  // The suppressed switch list leaves no trailing blank of its own; the only
+  // blank line is the wizard/run separation right before scanning.
+  const scanIdx = ui.events.findIndex((e) => e[0] === 'spin-info' && e[1].startsWith('scanning '));
+  const blankIdx = ui.events.findIndex((e) => e[0] === 'blank');
+  assert.ok(blankIdx >= 0, 'expected a blank line before scanning');
+  assert.ok(blankIdx < scanIdx, 'the blank line must come before scanning');
 });
 
 test('run prints no switch notices without --debug', async () => {

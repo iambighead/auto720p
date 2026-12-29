@@ -421,8 +421,11 @@ Pipeline per invocation:
    switch list is skipped to avoid listing the parameters twice.
 3. Scan folder → list of MP4/MKV paths, applying `--exclude` (directories) and
    `--exregex` (name glob patterns; a matching folder is pruned with everything
-   beneath it). The `scanning <folder> ...` line shows a spinner while scanning,
-   then settles into an `i` info line; print `found N video file(s), probing ...`.
+   beneath it). A blank line always precedes the scan line: in wizard mode
+   `run()` adds it (the wizard's last question leaves the cursor right above),
+   otherwise the app line or the debug list above already ends with one. The
+   `scanning <folder> ...` line shows a spinner while scanning, then settles
+   into an `i` info line; print `found N video file(s), probing ...`.
 4. For each file (sequentially, with a spinner): apply the `--size` filter
    (files below the threshold are skipped before probing), then probe height.
    - Default mode (exclusive): height ≤ threshold (720, or 1080 with

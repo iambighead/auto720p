@@ -124,6 +124,10 @@ export async function run(config, deps = {}) {
       // A blank line after the list so it is not cramped against the scan line.
       if (listed) ui.blank();
     }
+    // The wizard's last question leaves the cursor right above the scan line,
+    // so add a blank line to separate them. Outside the wizard the app line
+    // (ui.title) or the debug list above already ends with a blank line.
+    if (config.wizard) ui.blank();
     // Spin while scanning, then settle the line into a normal "i" info line.
     const scanText = `scanning ${folder} for video files...`;
     ui.startSpinner(scanText);
