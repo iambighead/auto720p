@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable, Writable } from 'node:stream';
 import { runWizard } from '../src/wizard.js';
-import { VERSION } from '../src/version.js';
 
 // One "line" of input per question; an empty token means Enter (accept default).
 function fakeInput(tokens) {
@@ -198,8 +197,7 @@ test('wizard shows an explanation and default for each question', async () => {
   await runWizard(config, { input: fakeInput(['', '', '', '', '', '', '']), output, cwd: CWD });
 
   const all = output.writes.join('');
-  assert.ok(all.startsWith(`auto720p v${VERSION}\n`), 'version is the first line');
-  assert.ok(all.includes('Wizard mode - Yes/No questions: press y or n. Enter keeps the default.'), 'intro shown');
+  assert.ok(all.startsWith('Wizard mode - Yes/No questions: press y or n. Enter keeps the default.\n'), 'help line is the first line');
   assert.ok(all.includes('Folder to scan'), 'folder question shown');
   assert.ok(all.includes(`[${CWD}]`), 'folder default shown');
   assert.ok(all.includes('Root folder to scan recursively'), 'folder explanation shown');

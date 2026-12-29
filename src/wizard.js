@@ -1,7 +1,6 @@
 import readline from 'node:readline';
 import { parseSize, formatBytes } from './format.js';
 import { sanitize } from './util.js';
-import { VERSION } from './version.js';
 
 /**
  * Step-by-step configuration wizard (`-w` / `--wizard`).
@@ -175,11 +174,10 @@ export async function runWizard(config, {
     },
   ];
 
-  // App name, then a blank line. Every newline is embedded in its chunk (never
-  // a standalone write): the TTY keypress test counts standalone '\n' writes,
-  // which must come only from askKey's post-keypress newline.
-  output.write(`auto720p v${VERSION}\n\n`);
-  // Single merged help line, then a blank line separating it from the list.
+  // The app line is printed once by index.js before the wizard runs, so the
+  // wizard starts straight with its help line. Newlines are embedded in the
+  // chunk (never a standalone write): the TTY keypress test counts standalone
+  // '\n' writes, which must come only from askKey's post-keypress newline.
   output.write('Wizard mode - Yes/No questions: press y or n. Enter keeps the default.\n\n');
 
   // Options already supplied on the command line / env are listed as info

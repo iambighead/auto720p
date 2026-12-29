@@ -20,6 +20,10 @@ async function main() {
       return 0;
     }
 
+    // The app line is printed exactly once, here at the very start, for every
+    // mode (wizard and normal alike); nothing downstream prints it.
+    ui.title(`auto720p v${VERSION}`);
+
     // Guided setup: fill in any option not already provided before validating.
     if (config.wizard) {
       await runWizard(config);

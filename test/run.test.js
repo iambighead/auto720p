@@ -5,7 +5,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { run } from '../src/run.js';
 import { chooseLookahead } from '../src/vram.js';
-import { VERSION } from '../src/version.js';
 
 function fakeUi() {
   const events = [];
@@ -890,7 +889,7 @@ test('run --size filters small files out of the interactive selection', async ()
   assert.equal(result.converted, 1);
 });
 
-test('run prints the auto720p title line first', async () => {
+test('run does not print the app line (index.js prints it once at the start)', async () => {
   const ui = fakeUi();
   const spawn = createRunSpawn({ heights: { 'a.mp4': 480 } });
   await run(config, {
@@ -900,21 +899,9 @@ test('run prints the auto720p title line first', async () => {
     unlink: async () => {},
     ui,
   });
-  assert.deepEqual(ui.events[0], ['title', `auto720p v${VERSION}`], 'title is the first line');
-});
-
-test('run does not repeat the title line when the wizard already printed it', async () => {
-  const ui = fakeUi();
-  const spawn = createRunSpawn({ heights: { 'a.mp4': 480 } });
-  await run({ ...config, wizard: true }, {
-    readdir: fakeReaddir(['/v/a.mp4']),
-    spawn,
-    stat: statFactory(),
-    unlink: async () => {},
-    ui,
-  });
-  // The wizard prints the version as its first line, so run() must not repeat it.
-  assert.ok(!ui.events.some((e) => e[0] === 'title'), 'no title line after the wizard');
+  // The app line is printed once by index.js at the very start; run() must not
+  // print it, so it is not repeated when running after the wizard.
+  assert.ok(!ui.events.some((e) => e[0] === 'title'), 'run does not print the app line');
 });
 
 test('run prints a remove debug notice when --remove and --debug are set', async () => {

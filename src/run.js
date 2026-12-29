@@ -10,7 +10,6 @@ import { selectFromQueue } from './interactive.js';
 import { formatBytes, formatSizeDetail } from './format.js';
 import { registerSignalCleanup } from './signals.js';
 import { queryFreeVramMib, chooseLookahead } from './vram.js';
-import { VERSION } from './version.js';
 
 /**
  * Result-line label: the filename, prefixed with its immediate parent folder
@@ -89,10 +88,8 @@ export async function run(config, deps = {}) {
   });
 
   try {
-    // The wizard already prints the version as its first line, so don't repeat
-    // it here when running after the wizard (config.wizard is set iff the
-    // wizard ran, per index.js).
-    if (!config.wizard) ui.title(`auto720p v${VERSION}`);
+    // The app line is printed once by index.js at the very start; run() does
+    // not print it (so it is not repeated when running after the wizard).
     // With --debug, announce every active switch up front, before scanning.
     // (The --debug notice itself is omitted: it would only print when debug is
     // already on, telling you debug is on.)
