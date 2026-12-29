@@ -117,9 +117,10 @@ test('wizard skips questions for options already provided', async () => {
 });
 
 test('wizard lists already-provided options as info lines before the questions', async () => {
-  // folder and debug are provided; debug stays OFF, yet the list must still
-  // show (it is not gated on --debug). Remaining questions: size, fullhd,
-  // mirror, interactive, remove (5 answers).
+  // folder and debug are provided; the list must still show (it is not gated
+  // on --debug). Remaining questions: size, fullhd, mirror, interactive, remove
+  // (5 answers). Each line uses the same canonical description as the --debug
+  // switch list, differing only by the i prefix.
   const config = baseConfig({ folder: '/given', debug: true });
   const output = fakeOutput();
   await runWizard(config, {
@@ -130,14 +131,20 @@ test('wizard lists already-provided options as info lines before the questions',
 
   const all = output.writes.join('');
   // Provided options are listed as info lines (plain "i" on a non-TTY).
-  assert.ok(all.includes('i Folder: /given'), 'folder listed as info line');
-  assert.ok(all.includes('i Debug: yes'), 'debug listed as info line');
+  assert.ok(all.includes('i scanning /given (--folder)'), 'folder listed as info line');
+  assert.ok(all.includes('i debug output enabled (--debug)'), 'debug listed as info line');
   // The list precedes the first question asked.
-  assert.ok(all.indexOf('i Folder: /given') < all.indexOf('Minimum file size'), 'list precedes questions');
+  assert.ok(
+    all.indexOf('i scanning /given (--folder)') < all.indexOf('Minimum file size'),
+    'list precedes questions',
+  );
   // A blank line separates the help line from the list, and the list from the
   // questions (newlines embedded in chunks, never standalone).
-  assert.ok(all.includes('Enter keeps the default.\n\ni Folder:'), 'blank line before the list');
-  assert.ok(all.includes('i Debug: yes\n\n'), 'blank line after the list');
+  assert.ok(
+    all.includes('Enter keeps the default.\n\ni scanning /given (--folder)'),
+    'blank line before the list',
+  );
+  assert.ok(all.includes('i debug output enabled (--debug)\n\n'), 'blank line after the list');
 });
 
 test('wizard omits the provided-options list when nothing is provided', async () => {

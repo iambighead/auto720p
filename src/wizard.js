@@ -1,5 +1,6 @@
 import readline from 'node:readline';
-import { parseSize, formatBytes } from './format.js';
+import { parseSize } from './format.js';
+import { describeParam } from './params.js';
 import { sanitize } from './util.js';
 
 /**
@@ -184,12 +185,14 @@ export async function runWizard(config, {
   // lines — always shown (not just with --debug) — so the user sees what the
   // wizard will skip. The blank line above separates the list from the help
   // line; the list and its trailing blank line go in one chunk (no standalone
-  // '\n'). The `i` marker is cyan on a TTY, matching ui.info.
+  // '\n'). Each line uses the same canonical description as the --debug switch
+  // list (describeParam), so the two lists render the same text and differ only
+  // by the i/d prefix. The `i` marker is cyan on a TTY, matching ui.info.
   const provided = questions.filter((q) => q.provided());
   if (provided.length > 0) {
     const colorOn = Boolean(output.isTTY) && !process.env.NO_COLOR;
     const marker = colorOn ? '\x1b[36mi\x1b[0m' : 'i';
-    const lines = provided.map((q) => `${marker} ${sanitize(providedText(q, config))}`);
+    const lines = provided.map((q) => `${marker} ${sanitize(describeParam(q.key, config))}`);
     output.write(`${lines.join('\n')}\n\n`);
   }
 
@@ -222,16 +225,4 @@ function yesNo(answer, fallback) {
   if (/^(y|yes)$/i.test(trimmed)) return true;
   if (/^(n|no)$/i.test(trimmed)) return false;
   return { retry: '  please answer y or n (or leave empty for the default).' };
-}
-
-/**
- * "Label: value" for an already-provided option, shown in the wizard's
- * provided-params list. Booleans render as yes/no and the size as human-
- * readable bytes; the label is distinct from the question-form `prompt`.
- */
-function providedText(q, config) {
-  const value = config[q.key];
-  if (typeof value === 'boolean') return `${q.label}: ${value ? 'yes' : 'no'}`;
-  if (q.key === 'minSize') return `${q.label}: ${formatBytes(value)}`;
-  return `${q.label}: ${value}`;
 }

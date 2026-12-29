@@ -417,10 +417,15 @@ Pipeline per invocation:
 1. Parse/validate CLI config (done in `index.js`, passed in).
 2. With `--debug`, announce each active switch (`--fullhd`, `--mirror`,
    `--exregex`, `--remove`, `--size`, `--interactive`) as a `d` debug line
-   before scanning, followed by a blank line. (The `--debug` notice itself is
-   omitted — it would only print when debug is already on.) In wizard mode the
-   wizard already lists the provided options as `i` lines up front, so this
-   switch list is skipped to avoid listing the parameters twice.
+   before scanning, followed by a blank line. Each line is the parameter's
+   canonical description plus its flag (e.g. `original files will be removed
+   after conversion (--remove)`), from the shared `describeParam`
+   (`src/params.js`) — the same text the wizard's provided-params list renders
+   with an `i` prefix, so the two lists differ only by the prefix. (The
+   `--debug` notice itself is omitted — it would only print when debug is
+   already on.) In wizard mode the wizard already lists the provided options as
+   `i` lines up front, so this switch list is skipped to avoid listing the
+   parameters twice.
 3. Scan folder → list of MP4/MKV paths, applying `--exclude` (directories) and
    `--exregex` (name glob patterns; a matching folder is pruned with everything
    beneath it). A blank line always precedes the scan line: in wizard mode
@@ -489,8 +494,10 @@ guided workflow, deliberately **not** the cursor-driven selection screen of
   are listed as `i` info lines (cyan `i` on a TTY, matching `ui.info`; values
   sanitized) so the user sees what will be skipped. This is shown **always**,
   not just with `--debug`, with a blank line before and after the list. Each
-  line is `Label: value` (booleans as yes/no, the size as human-readable
-  bytes); the labels are distinct from the question prompts.
+  line is the parameter's canonical description plus its flag (e.g. `original
+  files will be removed after conversion (--remove)`), from the shared
+  `describeParam` (`src/params.js`) — the same text the `--debug` switch list
+  renders with a `d` prefix, so the two lists differ only by the prefix.
 - **Input handling:** lines are buffered as they arrive and consumed one per
   question, so batched/piped stdin is never dropped; if stdin closes early the
   remaining questions fall back to their defaults (no hang).
