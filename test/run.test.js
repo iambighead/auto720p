@@ -903,6 +903,20 @@ test('run prints the auto720p title line first', async () => {
   assert.deepEqual(ui.events[0], ['title', `auto720p v${VERSION}`], 'title is the first line');
 });
 
+test('run does not repeat the title line when the wizard already printed it', async () => {
+  const ui = fakeUi();
+  const spawn = createRunSpawn({ heights: { 'a.mp4': 480 } });
+  await run({ ...config, wizard: true }, {
+    readdir: fakeReaddir(['/v/a.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+  });
+  // The wizard prints the version as its first line, so run() must not repeat it.
+  assert.ok(!ui.events.some((e) => e[0] === 'title'), 'no title line after the wizard');
+});
+
 test('run prints a remove debug notice when --remove and --debug are set', async () => {
   const ui = fakeUi();
   const spawn = createRunSpawn({ heights: { 'a.mp4': 1080 } });

@@ -89,7 +89,10 @@ export async function run(config, deps = {}) {
   });
 
   try {
-    ui.title(`auto720p v${VERSION}`);
+    // The wizard already prints the version as its first line, so don't repeat
+    // it here when running after the wizard (config.wizard is set iff the
+    // wizard ran, per index.js).
+    if (!config.wizard) ui.title(`auto720p v${VERSION}`);
     // With --debug, announce every active switch up front, before scanning.
     // (The --debug notice itself is omitted: it would only print when debug is
     // already on, telling you debug is on.)
