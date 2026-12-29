@@ -5,7 +5,7 @@ import { analyzeVideo } from './probe.js';
 import { createQueue } from './queue.js';
 import { convertTo720p, outputPathFor } from './converter.js';
 import { verifyOutput } from './verifier.js';
-import { createEtaTracker, formatEta } from './eta.js';
+import { createEtaTracker, formatEta, formatDuration } from './eta.js';
 import { selectFromQueue } from './interactive.js';
 import { formatBytes, formatSizeDetail } from './format.js';
 import { registerSignalCleanup } from './signals.js';
@@ -36,6 +36,9 @@ export async function run(config, deps = {}) {
     lstat = fs.lstat,
     unlink = fs.unlink,
     ui,
+    // Wall-clock source for the elapsed/total time readouts; injectable so
+    // tests can drive them deterministically.
+    now = () => Date.now(),
   } = deps;
 
   const { folder, ffmpeg, ffprobe } = config;
@@ -240,12 +243,16 @@ export async function run(config, deps = {}) {
       const name = path.basename(file);
       const output = outputPathFor(file, analysis);
       const progressLabel = `${jobNum} / ${totalJobs} - ${name}`;
+      // Wall-clock start of this job, for the elapsed (during conversion) and
+      // total (transcode + verification) time readouts.
+      const jobStart = now();
 
       // Track the processing rate and show a time-left estimate once past 2%.
-      const etaTracker = createEtaTracker();
+      const etaTracker = createEtaTracker({ now });
       const reportProgress = (f) => {
         const etaMs = etaTracker.update(f);
-        ui.progress(progressLabel, f, f < 1 ? formatEta(etaMs) : '');
+        const elapsedMs = now() - jobStart;
+        ui.progress(progressLabel, f, f < 1 ? formatEta(etaMs, elapsedMs) : '');
       };
       // When the source duration is unknown there is no fraction (and no ETA);
       // show an activity indicator instead so the line is not frozen.
@@ -372,10 +379,15 @@ export async function run(config, deps = {}) {
 
         if (config.remove) await unlink(file);
 
-        // Success: keep the line, showing original -> new size.
+        // Success: keep the line, showing original -> new size and the total
+        // time taken (transcoding + verification).
         let newSize = null;
         try { newSize = (await stat(output)).size; } catch { /* output gone */ }
-        ui.result(jobNum, totalJobs, true, resultLabelFor(file, root), formatSizeDetail(analysis.sizeBytes, newSize, ui.color));
+        const totalMs = now() - jobStart;
+        const sizeDetail = formatSizeDetail(analysis.sizeBytes, newSize, ui.color);
+        const timeDetail = formatDuration(totalMs);
+        const detail = [sizeDetail, timeDetail].filter(Boolean).join(', ');
+        ui.result(jobNum, totalJobs, true, resultLabelFor(file, root), detail);
         return { output };
       } catch (err) {
         // Failure: keep the line, showing the original size only. With --debug,

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createEtaTracker, formatEta } from '../src/eta.js';
+import { createEtaTracker, formatEta, formatDuration } from '../src/eta.js';
 
 test('tracker returns null at or below the 2% threshold', () => {
   let t = 0;
@@ -84,14 +84,42 @@ test('formatEta renders under one minute', () => {
   assert.equal(formatEta(30 * 1000), '<1 min left');
 });
 
-test('formatEta renders minutes only when under an hour', () => {
-  assert.equal(formatEta(60 * 1000), '1 minute left');
-  assert.equal(formatEta(5 * 60 * 1000), '5 minutes left');
-  assert.equal(formatEta(59 * 60 * 1000), '59 minutes left');
+test('formatEta renders compact minutes when under an hour', () => {
+  assert.equal(formatEta(60 * 1000), '1 min left');
+  assert.equal(formatEta(5 * 60 * 1000), '5 min left');
+  assert.equal(formatEta(59 * 60 * 1000), '59 min left');
 });
 
-test('formatEta renders hours and minutes at or above one hour', () => {
-  assert.equal(formatEta(60 * 60 * 1000), '1 hour left');
-  assert.equal(formatEta(65 * 60 * 1000), '1 hour 5 minutes left');
-  assert.equal(formatEta(2 * 60 * 60 * 1000 + 3 * 60 * 1000), '2 hours 3 minutes left');
+test('formatEta rolls over to hours and minutes at or above one hour', () => {
+  assert.equal(formatEta(60 * 60 * 1000), '1h left');
+  assert.equal(formatEta(65 * 60 * 1000), '1h 5m left');
+  assert.equal(formatEta(70 * 60 * 1000), '1h 10m left');
+  assert.equal(formatEta(2 * 60 * 60 * 1000 + 3 * 60 * 1000), '2h 3m left');
+});
+
+test('formatEta prefixes the elapsed time when given', () => {
+  assert.equal(formatEta(8 * 60 * 1000, 12 * 60 * 1000), '12 min elapsed, 8 min left');
+  assert.equal(formatEta(30 * 60 * 1000, 65 * 60 * 1000), '1h 5m elapsed, 30 min left');
+  assert.equal(formatEta(8 * 60 * 1000, 30 * 1000), '<1 min elapsed, 8 min left');
+});
+
+test('formatEta ignores a missing or invalid elapsed time', () => {
+  assert.equal(formatEta(5 * 60 * 1000, null), '5 min left');
+  assert.equal(formatEta(5 * 60 * 1000, undefined), '5 min left');
+  assert.equal(formatEta(5 * 60 * 1000, -1), '5 min left');
+  assert.equal(formatEta(5 * 60 * 1000, NaN), '5 min left');
+});
+
+test('formatDuration renders the shared compact duration rule', () => {
+  assert.equal(formatDuration(null), '');
+  assert.equal(formatDuration(undefined), '');
+  assert.equal(formatDuration(NaN), '');
+  assert.equal(formatDuration(-5), '');
+  assert.equal(formatDuration(0), '<1 min');
+  assert.equal(formatDuration(30 * 1000), '<1 min');
+  assert.equal(formatDuration(60 * 1000), '1 min');
+  assert.equal(formatDuration(59 * 60 * 1000), '59 min');
+  assert.equal(formatDuration(60 * 60 * 1000), '1h');
+  assert.equal(formatDuration(70 * 60 * 1000), '1h 10m');
+  assert.equal(formatDuration(2 * 60 * 60 * 1000), '2h');
 });

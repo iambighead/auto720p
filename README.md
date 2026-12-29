@@ -193,7 +193,7 @@ i found 3 video file(s), probing ...
 . clip-c.mp4 720p / 31.6KB
 i clip-a.mp4: NVENC failed, retrying with libx265
 1 / 1 - clip-a.mp4 [██████████████████████████████] 100.0%
-1 - √ clip-a.mp4 (129.5KB -> 41.6KB)
+1 - √ clip-a.mp4 (129.5KB -> 41.6KB), 3 min
 
 Summary
   converted: 1
@@ -203,11 +203,14 @@ Summary
 
 Each finished file leaves a result line behind: a right-aligned queue number
 (padded to the width of the total), a green `√` on success or a red `x` on
-failure, the filename, and the original → new size. The next progress bar
-starts on the line below. A file in a subdirectory of the scanned folder shows
-its immediate parent (`xyz/file.mp4`), and the new size is highlighted in red
-when it ends up bigger than the original (possible by default, where the size
-check is skipped).
+failure, the filename, the original → new size, and — on success — the total
+time taken (transcoding + verification), e.g. `(129.5KB -> 41.6KB), 3 min`.
+While a file converts, the progress bar's suffix shows the elapsed time and the
+estimate left, e.g. `5 min elapsed, 8 min left`. The next progress bar starts on
+the line below. A file in a subdirectory of the scanned folder shows its
+immediate parent (`xyz/file.mp4`), and the new size is highlighted in red when
+it ends up bigger than the original (possible by default, where the size check
+is skipped).
 
 ## Build the single executable (SEA)
 

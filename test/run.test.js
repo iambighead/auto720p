@@ -19,7 +19,7 @@ function fakeUi() {
     stopSpinner: () => events.push(['spin-stop']),
     spinnerToInfo: (t) => events.push(['spin-info', t]),
     status: (label, state, detail) => events.push(['status', label, state, detail]),
-    progress: (label, f) => events.push(['progress', label, f]),
+    progress: (label, f, eta) => events.push(['progress', label, f, eta]),
     progressIndeterminate: (label) => events.push(['progress-indeterminate', label]),
     spinnerProgress: (f) => events.push(['spinner-progress', f]),
     progressDone: () => events.push(['progress-done']),
@@ -68,6 +68,10 @@ function createRunSpawn({
   nvencConvertFails = false,
   size = '2147483648',
   duration = '10.0',
+  // Raw stdout the conversion child emits; defaults to a 0.5 -> 1.0 sweep.
+  // Overridable so a test can drive several progress samples (e.g. to exercise
+  // the elapsed/ETA readout, which needs more than one sample past 2%).
+  convertProgress = 'out_time_ms=5000000\nprogress=continue\nout_time_ms=10000000\nprogress=end\n',
   freeVramMib = undefined,
 } = {}) {
   const calls = [];
@@ -118,9 +122,7 @@ function createRunSpawn({
       const isNvenc = joined.includes('hevc_nvenc');
       const succeed = convertOk && !(nvencConvertFails && isNvenc);
       if (succeed) {
-        child.stdout.emit('data', Buffer.from(
-          'out_time_ms=5000000\nprogress=continue\nout_time_ms=10000000\nprogress=end\n',
-        ));
+        child.stdout.emit('data', Buffer.from(convertProgress));
         child.emit('close', 0);
       } else {
         child.stderr.emit('data', Buffer.from('encode error'));
@@ -1125,9 +1127,10 @@ test('run prints a result line per file with queue number, marker, and sizes', a
   const results = ui.events.filter((e) => e[0] === 'result');
   assert.equal(results.length, 2, 'one result line per file');
   // event shape: ['result', num, total, ok, label, detail]
-  // probe reports 2GB; statFactory reports 500B for the .265.mp4 output.
-  assert.deepEqual(results[0].slice(1), [1, 2, true, 'a.mp4', '(2GB -> 500B)']);
-  assert.deepEqual(results[1].slice(1), [2, 2, true, 'b.mp4', '(2GB -> 500B)']);
+  // probe reports 2GB; statFactory reports 500B for the .265.mp4 output. The
+  // detail ends with the total time (a few ms in this test -> "<1 min").
+  assert.deepEqual(results[0].slice(1), [1, 2, true, 'a.mp4', '(2GB -> 500B), <1 min']);
+  assert.deepEqual(results[1].slice(1), [2, 2, true, 'b.mp4', '(2GB -> 500B), <1 min']);
 });
 
 test('run prints a failed result line with the original size only', async () => {
@@ -1164,7 +1167,7 @@ test('run shows the parent folder in the result line for subdirectory files', as
   });
   const results = ui.events.filter((e) => e[0] === 'result');
   assert.equal(results.length, 1);
-  assert.deepEqual(results[0].slice(1), [1, 1, true, 'xyz/file.mp4', '(2GB -> 500B)']);
+  assert.deepEqual(results[0].slice(1), [1, 1, true, 'xyz/file.mp4', '(2GB -> 500B), <1 min']);
 });
 
 test('run --fullhd queues only >1080p and transcodes to 1080p', async () => {
@@ -1486,6 +1489,59 @@ test('run without --debug prints no failure debug lines', async () => {
   });
   const debugLines = ui.events.filter((e) => e[0] === 'debug');
   assert.equal(debugLines.length, 0, 'no debug lines without --debug');
+});
+
+test('run shows elapsed time alongside the time-left ETA on the progress bar', async () => {
+  const ui = fakeUi();
+  // Scripted clock, one entry per now() call in order: jobStart, then per
+  // progress sample the etaTracker read followed by the elapsed read (the
+  // elapsed read happens on every sample, even the final 100% one). The two
+  // conversion samples are 0.3 -> 0.6 two seconds (2000ms) apart — inside the
+  // tracker's 4s window — so its rate is 0.3/2000 per ms and the ETA at f=0.6
+  // is 0.4 / (0.3/2000) = 2667ms ("<1 min"); 3s have elapsed since jobStart.
+  const times = [0, 1000, 1000, 3000, 3000, 3000, 3000];
+  let i = 0;
+  const spawn = createRunSpawn({
+    heights: { 'big.mp4': 1080 },
+    convertProgress: 'out_time_ms=3000000\nprogress=continue\nout_time_ms=6000000\nprogress=continue\nout_time_ms=10000000\nprogress=end\n',
+  });
+  await run(config, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+    now: () => times[i++] ?? 3000,
+  });
+  const etas = ui.events.filter((e) => e[0] === 'progress').map((e) => e[3]);
+  assert.deepEqual(etas, [
+    '', // f=0.3: first sample, no rate yet -> no ETA
+    '<1 min elapsed, <1 min left', // f=0.6: elapsed + time left
+    '', // f=1.0: complete, no ETA
+  ]);
+});
+
+test('run appends the total time (transcode + verify) to the success result line', async () => {
+  const ui = fakeUi();
+  // The clock is consumed in call order: jobStart, the conversion progress
+  // reads (0.5 then 1.0), then the final total-time read. Only the first and
+  // last matter here — jobStart=0 and total=12 min — so the middle reads are
+  // filler and the fallback covers any extra call.
+  const times = [0, 0, 0, 0, 720000];
+  let i = 0;
+  const spawn = createRunSpawn({ heights: { 'big.mp4': 1080 } });
+  await run(config, {
+    readdir: fakeReaddir(['/v/big.mp4']),
+    spawn,
+    stat: statFactory(),
+    unlink: async () => {},
+    ui,
+    now: () => times[i++] ?? 720000,
+  });
+  const success = ui.events.find((e) => e[0] === 'result' && e[3] === true);
+  assert.ok(success, 'expected a success result line');
+  // detail is "(old -> new), <total time>"; the size part comes first.
+  assert.match(success[5], /\(\S+ -> \S+\), 12 min$/, 'result detail ends with the total time');
 });
 
 /**

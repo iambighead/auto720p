@@ -58,22 +58,34 @@ export function createEtaTracker({ now = () => Date.now(), windowMs = 4000 } = {
 }
 
 /**
- * Format milliseconds as a human-readable "time left" string.
- * - < 1 minute  -> "<1 min left"
- * - < 1 hour    -> "N minute(s) left"
- * - >= 1 hour   -> "H hour(s)[ M minute(s)] left"
- * Returns '' for null/invalid/negative input.
+ * Format milliseconds as a compact duration string with no suffix:
+ * - < 1 minute  -> "<1 min"
+ * - < 1 hour    -> "N min"
+ * - >= 1 hour   -> "Hh" or "Hh Mm" (the minutes are omitted when zero)
+ * Returns '' for null/invalid/negative input. This is the single formatting
+ * rule shared by the time-left estimate, the elapsed time, and the total time.
  */
-export function formatEta(ms) {
+export function formatDuration(ms) {
   if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) return '';
-  if (ms < 60000) return '<1 min left';
+  if (ms < 60000) return '<1 min';
   const totalMinutes = Math.round(ms / 60000);
-  if (totalMinutes < 60) {
-    return `${totalMinutes} minute${totalMinutes === 1 ? '' : 's'} left`;
-  }
+  if (totalMinutes < 60) return `${totalMinutes} min`;
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
-  const h = `${hours} hour${hours === 1 ? '' : 's'}`;
-  const m = minutes > 0 ? ` ${minutes} minute${minutes === 1 ? '' : 's'}` : '';
-  return `${h}${m} left`;
+  return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+}
+
+/**
+ * Format milliseconds as a human-readable "time left" string, optionally
+ * prefixed with the elapsed time so far (same duration formatting as
+ * `formatDuration`):
+ * - no elapsed -> "<1 min left" / "5 min left" / "1h 10m left"
+ * - elapsed    -> "5 min elapsed, 8 min left" / "1h 5m elapsed, 30 min left"
+ * Returns '' for null/invalid/negative `ms` (an invalid elapsed is ignored).
+ */
+export function formatEta(ms, elapsedMs) {
+  if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) return '';
+  const elapsed = formatDuration(elapsedMs);
+  const prefix = elapsed ? `${elapsed} elapsed, ` : '';
+  return `${prefix}${formatDuration(ms)} left`;
 }

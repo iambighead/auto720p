@@ -386,7 +386,9 @@ Three checks, all must pass:
     while scanning and settles into an info line once the scan completes; on a
     non-TTY the spinner never drew, so this just prints the info line.
   - `progress(label, fraction, eta)` — in-place `[####----] 42.0%` bar with an
-    optional ETA suffix (TTY), or a milestone-only plain line when piped.
+    optional ETA suffix (TTY): the elapsed time first, then the time left, e.g.
+    `5 min elapsed, 8 min left` (durations render as `N min` or `Hh Mm`). When
+    piped, only a milestone-only plain line is printed.
   - `progressIndeterminate(label)` — activity indicator (label + cycling frame)
     for when the source duration is unknown and no fraction can be computed.
   - `spinnerProgress(fraction)` — appends a percentage suffix to the active
@@ -440,7 +442,8 @@ Pipeline per invocation:
 7. Measure free VRAM once (NVENC only, via `nvidia-smi`) so each file's
    lookahead can be walked down to fit the surface pool (§6.5.4).
 8. Process the queue sequentially. For each job:
-   - convert with a progress bar (rate-adaptive ETA); on NVENC failure, retry
+   - convert with a progress bar (rate-adaptive ETA, prefixed with the elapsed
+     time so far — e.g. `5 min elapsed, 8 min left`); on NVENC failure, retry
      once with `libx265`;
    - verify output (clean full decode; same subtitle-stream count as the
      source; the size check applies only with `--remove`). The verifying
@@ -448,7 +451,9 @@ Pipeline per invocation:
      advances (`⠋ verifying movie.mp4.265.mp4  42%`); with an unknown
      duration (or no progress output) the same line shows without the `%`;
    - if verify ok → mark done; delete the original with `--remove`, otherwise
-     keep it; otherwise keep the original and mark failed with reasons. With
+     keep it. The success result line appends the total time taken
+     (transcoding + verification), e.g. `(129.5KB -> 41.6KB), 3 min`. If
+     verify fails, keep the original and mark failed with reasons. With
      `--debug`, the failure reason is printed prefixed by the filename.
 9. Print summary: converted / skipped / failed counts, list failures.
 10. Exit code: 0 if no failures, 1 if any job failed.
