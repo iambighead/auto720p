@@ -1,5 +1,6 @@
 import readline from 'node:readline';
 import { parseSize } from './format.js';
+import { VERSION } from './version.js';
 
 /**
  * Step-by-step configuration wizard (`-w` / `--wizard`).
@@ -166,7 +167,8 @@ export async function runWizard(config, {
     },
   ];
 
-  output.write('\nauto720p setup wizard — press Enter to accept the default in [brackets].\n');
+  output.write(`auto720p v${VERSION}\n`);
+  output.write('Wizard mode - press Enter to accept default\n');
   output.write('Yes/No questions: press y or n (Enter keeps the default).\n\n');
 
   for (const q of questions) {
